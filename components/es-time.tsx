@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import {
   Tooltip,
@@ -13,11 +13,15 @@ const CLASS_NAME =
   'text-muted-foreground flex items-center justify-center gap-2 font-mono text-xs tabular-nums';
 const REDUCED_MOTION_VISIBLE =
   'motion-reduce:!opacity-100 motion-reduce:!blur-none motion-reduce:!scale-100';
+const EASE_OUT_QUINT = [0.23, 1, 0.32, 1] as const;
 const timeHidden = { opacity: 0, filter: 'blur(4px)', scale: 0.95 };
 const timeVisible = { opacity: 1, filter: 'blur(0px)', scale: 1 };
 const textHidden = { opacity: 0, filter: 'blur(4px)' };
 const textVisible = { opacity: 1, filter: 'blur(0px)' };
-const timeTransition = { duration: 0.3 } as const;
+const reducedHidden = { opacity: 0 };
+const reducedVisible = { opacity: 1 };
+const timeTransition = { duration: 0.3, ease: EASE_OUT_QUINT } as const;
+const reducedTransition = { duration: 0.15, ease: EASE_OUT_QUINT } as const;
 
 // Same blur-in reveal as the clock, for anything that should appear alongside it
 export function BlurIn({
@@ -27,12 +31,14 @@ export function BlurIn({
   children: React.ReactNode;
   className?: string;
 }) {
+  const reducedMotion = useReducedMotion();
+
   return (
     <motion.span
-      initial={textHidden}
-      animate={textVisible}
-      transition={timeTransition}
-      className={cn(REDUCED_MOTION_VISIBLE, className)}
+      initial={reducedMotion ? reducedHidden : textHidden}
+      animate={reducedMotion ? reducedVisible : textVisible}
+      transition={reducedMotion ? reducedTransition : timeTransition}
+      className={className}
     >
       {children}
     </motion.span>

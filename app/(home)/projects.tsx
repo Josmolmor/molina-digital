@@ -21,6 +21,14 @@ const PREVIEWS = '/assets/images/projects/preview';
 
 const projects: Project[] = [
   {
+    title: 'KADO',
+    description:
+      'Gift wishlists to share with family and friends, with spoiler-free reservations.',
+    href: 'https://kado.molina.digital',
+    preview: `${PREVIEWS}/kado.webp`,
+    repo: 'Josmolmor/kado',
+  },
+  {
     title: 'Glyph grid',
     description: 'Draw a shape and turn it into a glyph-mosaic poster.',
     href: '/glyph-grid',
@@ -111,7 +119,7 @@ export default function ProjectsPage() {
               target={external ? '_blank' : undefined}
               rel={external ? 'noopener noreferrer' : undefined}
               data-preview={project.preview}
-              className="-mx-4.5 flex-1 flex flex-col hover:bg-card active:bg-card px-4.5 pt-4 pb-4.5 rounded-2xl transition-[background-color] ease-[ease] motion-reduce:transition-none"
+              className="-mx-4.5 flex-1 flex flex-col hover:bg-card active:bg-card-active px-4.5 pt-4 pb-4.5 rounded-2xl [transition:background-color_150ms_ease,scale_150ms_var(--ease-out-quint)] motion-safe:active:scale-[0.99]"
             >
               <span className="leading-6.5 block">{project.title}</span>
               <span className="leading-6.5 text-muted-foreground flex flex-col gap-1">
