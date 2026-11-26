@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { parseYouTube, youTubeWatchUrl } from '@/lib/youtube';
 
 import { AnimatedImage } from './animated-image';
+import { LightboxImage } from './lightbox-image';
 import { PreviewImage } from './preview-image';
 import { YouTubePlayer } from './youtube-player';
 
@@ -213,15 +214,11 @@ export function StashCard({
                 height={item.height}
               />
             ) : (
-              // eslint-disable-next-line @next/next/no-img-element -- streamed from Telegram via our proxy
-              <img
+              <LightboxImage
                 src={`/api/stash/image/${item.id}`}
                 alt={item.note ?? ''}
                 width={item.width}
                 height={item.height}
-                loading="lazy"
-                decoding="async"
-                className="h-auto w-full bg-muted"
               />
             )}
             <Tags tags={item.tags} active={activeTag} overlay />

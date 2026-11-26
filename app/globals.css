@@ -939,6 +939,11 @@ canvas {
   }
 }
 
+/* Stash lightbox open: the page behind it stays put */
+html:has(dialog[data-lightbox][open]) {
+  overflow: hidden;
+}
+
 /* Stash cards settling in: a hair small and soft, then sharp. */
 @keyframes stash-in {
   from {
