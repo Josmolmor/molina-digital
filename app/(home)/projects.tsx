@@ -53,13 +53,13 @@ const projects: Project[] = [
     href: '/shapes',
     preview: `${PREVIEWS}/shapes.webp`,
   },
-  {
-    title: 'Cursor morph',
-    description:
-      'An experiment in cursors that morph between states instead of switching.',
-    href: '/cursor-morph',
-    preview: `${PREVIEWS}/cursor-morph.webp`,
-  },
+  // {
+  //   title: 'Cursor morph',
+  //   description:
+  //     'An experiment in cursors that morph between states instead of switching.',
+  //   href: '/cursor-morph',
+  //   preview: `${PREVIEWS}/cursor-morph.webp`,
+  // },
   {
     title: 'Skills',
     description: 'Both for personal and work projects.',
