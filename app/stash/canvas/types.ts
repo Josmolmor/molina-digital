@@ -1,0 +1,24 @@
+import type { ReactNode } from 'react';
+
+export const VIEWS = ['drift', 'deep', 'lens'] as const;
+export type View = (typeof VIEWS)[number];
+
+export const VIEW_COOKIE = 'stash-view';
+
+export const isView = (value: unknown): value is View =>
+  VIEWS.includes(value as View);
+
+export type Card = {
+  id: number;
+  node: ReactNode;
+  /* What Lens draws; the other views render the node */
+  face: {
+    src?: string;
+    video?: boolean;
+    aspect?: number;
+    title?: string;
+    text?: string;
+  };
+};
+
+export type ViewProps = { cards: Card[]; reduced: boolean };

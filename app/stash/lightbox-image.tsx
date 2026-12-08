@@ -145,7 +145,7 @@ export function LightboxImage({
         onClick={() => setOpen(true)}
         aria-label={alt ? `Enlarge image: ${alt}` : 'Enlarge image'}
         aria-haspopup="dialog"
-        className="block w-full cursor-zoom-in outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- streamed from Telegram via our proxy */}
         <img
@@ -194,7 +194,7 @@ export function LightboxImage({
               close();
             }}
             aria-label="Close"
-            className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 grid size-10 place-items-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-[background-color,scale] duration-150 ease-[ease] outline-none hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-white active:scale-[0.97]"
+            className="absolute top-[calc(1rem+env(safe-area-inset-top))] right-4 grid size-10 place-items-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-[background-color,scale] duration-150 ease-[ease] hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-white active:scale-[0.97]"
           >
             <X className="size-4" />
           </button>
