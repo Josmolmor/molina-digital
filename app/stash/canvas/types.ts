@@ -21,4 +21,7 @@ export type Card = {
   };
 };
 
-export type ViewProps = { cards: Card[]; reduced: boolean };
+/* Indexes into the cards; null is as they come, newest first */
+export type Order = number[] | null;
+
+export type ViewProps = { cards: Card[]; order: Order; reduced: boolean };

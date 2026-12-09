@@ -14,6 +14,10 @@ export type PanState = {
 export type Pan = {
   state: PanState;
   wake: () => void;
+  /* Draws right now, without waiting for a frame */
+  draw: () => void;
+  /* Jumps back to the middle; flies back in z */
+  home: () => void;
   panBy: (x: number, y: number, z?: number) => void;
   destroy: () => void;
 };
@@ -39,7 +43,8 @@ export function createPan(
     fly = false,
     snapZ = 0,
   }: {
-    frame: (state: PanState) => void;
+    /* Return true to keep the loop going while nothing pans */
+    frame: (state: PanState) => boolean | void;
     reduced: boolean;
     /* Vertical wheel and pinch move through z instead */
     fly?: boolean;
@@ -98,8 +103,8 @@ export function createPan(
       Math.hypot(state.mx, state.my) > 0.002;
     if (!moving) state.mx = state.my = 0;
 
-    frame(state);
-    raf = moving ? requestAnimationFrame(tick) : 0;
+    const busy = frame(state);
+    raf = moving || busy ? requestAnimationFrame(tick) : 0;
   };
 
   const wake = () => {
@@ -113,6 +118,14 @@ export function createPan(
     queued.x += x;
     queued.y += y;
     queued.z += z;
+    wake();
+  };
+
+  const home = () => {
+    v.x = v.y = 0;
+    queued.x = queued.y = 0;
+    state.x = state.y = px = py = 0;
+    queued.z = snapZ ? -state.z : 0;
     wake();
   };
 
@@ -243,6 +256,8 @@ export function createPan(
   return {
     state,
     wake,
+    draw: () => void frame(state),
+    home,
     panBy,
     destroy() {
       cancelAnimationFrame(raf);

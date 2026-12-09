@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+
+import type { Order } from './types';
 
 export function useViewport() {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -21,6 +29,21 @@ export function useReducedMotion() {
     return () => query.removeEventListener('change', sync);
   }, []);
   return reduced;
+}
+
+/*
+ * Lets a view's effect move its cards when the order changes, without
+ * re-running. `dealt` is the order to set up with; `redeal` the view fills in.
+ */
+export function useOrder(order: Order) {
+  const dealt = useRef(order);
+  const redeal = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    if (dealt.current === order) return;
+    dealt.current = order;
+    redeal.current?.();
+  }, [order]);
+  return { dealt, redeal };
 }
 
 /* Repeats of a card are scenery: clickable, but not tab stops */

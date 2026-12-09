@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useRef } from 'react';
 
 import { Drift } from './drift';
-import { useUntabbableCopies, useViewport } from './hooks';
-import { arrange, hash, wrap } from './masonry';
+import { useOrder, useUntabbableCopies, useViewport } from './hooks';
+import { arrange, hash, keepInView, rearrange, wrap } from './masonry';
 import { createPan, type PanState } from './pan';
-import type { Card, ViewProps } from './types';
+import { add, createDealer, type Move } from './shuffle';
+import type { Card, Order, ViewProps } from './types';
 
 const LAYERS = 4;
+/* Of the cards in view, how many stay in view through a shuffle */
+const KEEP = 0.75;
 const PERSPECTIVE = 1400;
 const FAR = -1600;
 const NEAR = 400; // under one GAP_Z: at rest nothing hangs in front
@@ -25,14 +28,15 @@ function depth(layer: number, z: number) {
   return FAR + (((travelled % RANGE) + RANGE) % RANGE);
 }
 
-export function Deep({ cards, reduced }: ViewProps) {
-  if (reduced) return <Drift cards={cards} reduced />;
-  return <Field cards={cards} />;
+export function Deep({ cards, order, reduced }: ViewProps) {
+  if (reduced) return <Drift cards={cards} order={order} reduced />;
+  return <Field cards={cards} order={order} />;
 }
 
-function Field({ cards }: { cards: Card[] }) {
+function Field({ cards, order }: { cards: Card[]; order: Order }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const view = useViewport();
+  const { dealt, redeal } = useOrder(order);
 
   // How much of the far plane the viewport sees
   const reach = (PERSPECTIVE - FAR) / PERSPECTIVE;
@@ -67,19 +71,25 @@ function Field({ cards }: { cards: Card[] }) {
     const stage = stageRef.current;
     if (!stage || !view || !perLayer) return;
 
+    const spot = (l: number, i: number) => {
+      const seed = l * 1000 + i;
+      return {
+        x: ((i % cols) + (hash(seed) - 0.5) * 0.34 + l * 0.37) * cellW,
+        y:
+          (Math.floor(i / cols) +
+            (hash(seed + 0.5) - 0.5) * 0.2 +
+            l * 0.41 +
+            (i % 2) * 0.3) *
+          cellH,
+      };
+    };
+
     const layers = [...stage.children] as HTMLElement[];
     const slots = layers.map((layer, l) =>
       ([...layer.children] as HTMLElement[]).map((el, i) => {
-        const seed = l * 1000 + i;
         return {
           el,
-          x: ((i % cols) + (hash(seed) - 0.5) * 0.34 + l * 0.37) * cellW,
-          y:
-            (Math.floor(i / cols) +
-              (hash(seed + 0.5) - 0.5) * 0.2 +
-              l * 0.41 +
-              (i % 2) * 0.3) *
-            cellH,
+          ...spot(l, i),
           scale: 1,
           shown: false,
           live: false,
@@ -89,13 +99,43 @@ function Field({ cards }: { cards: Card[] }) {
     const W = cols * cellW;
     const H = rows * cellH;
 
+    // Each layer is its own deck: cards can't change layer without remounting.
+    // Every deck starts elsewhere in the order, so their centres differ
+    let current: number[][] = [];
+    const decks = () => {
+      current = field.map((layer, l) => {
+        const order = dealt.current;
+        const cut = Math.floor(((order?.length ?? 0) * l) / LAYERS);
+        const cutOrder = order && [...order.slice(cut), ...order.slice(0, cut)];
+        return rearrange(layer, cols, rows, cutOrder, current[l]);
+      });
+      return current;
+    };
+    const seat = (next: number[][]) =>
+      next.forEach((deck, l) =>
+        deck.forEach((card, i) => Object.assign(slots[l][card], spot(l, i))),
+      );
+    seat(decks());
+
+    /* What the viewport sees of a layer at that depth */
+    const viewAt = (z: number) => {
+      const scale = (PERSPECTIVE - z) / PERSPECTIVE;
+      const limitX = (view.w * scale) / 2 + CARD_W / 2;
+      const limitY = (view.h * scale) / 2 + MAX_H / 2;
+      return (p: { x: number; y: number }) =>
+        Math.abs(p.x) < limitX && Math.abs(p.y) < limitY;
+    };
+
     // Tall cards shrink to fit their cell instead of covering neighbours
     const observer = new ResizeObserver(() => {
       slots.flat().forEach((s) => {
         s.scale = Math.min(1, MAX_H / (s.el.offsetHeight || 1));
+        s.el.style.scale = String(s.scale);
       });
       pan.wake();
     });
+
+    const dealer = createDealer(() => pan.wake());
 
     const pan = createPan(stage, {
       reduced: false,
@@ -112,13 +152,11 @@ function Field({ cards }: { cards: Card[] }) {
           layer.style.opacity = String(opacity);
           layer.style.zIndex = String(Math.round(z - FAR));
           const solid = z > -GAP_Z * 1.5 && opacity > 0.5;
-          const scale = (PERSPECTIVE - z) / PERSPECTIVE;
-          const limitX = (view.w * scale) / 2 + CARD_W / 2;
-          const limitY = (view.h * scale) / 2 + MAX_H / 2;
+          const inView = viewAt(z);
           for (const slot of slots[l]) {
             const x = wrap(slot.x + s.x, W);
             const y = wrap(slot.y + s.y, H);
-            const shown = Math.abs(x) < limitX && Math.abs(y) < limitY;
+            const shown = dealer.flying(slot.el) || inView({ x, y });
             if (shown !== slot.shown) {
               slot.shown = shown;
               slot.el.style.opacity = shown ? '1' : '0';
@@ -130,12 +168,59 @@ function Field({ cards }: { cards: Card[] }) {
               slot.el.style.pointerEvents = live ? 'auto' : 'none';
             }
             if (shown)
-              slot.el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${slot.scale})`;
+              slot.el.style.translate = `calc(${x}px - 50%) calc(${y}px - 50%)`;
           }
         });
       },
     });
     slots.flat().forEach((s) => observer.observe(s.el));
+
+    redeal.current = () => {
+      const at = (slot: { x: number; y: number }) => ({
+        x: wrap(slot.x + pan.state.x, W),
+        y: wrap(slot.y + pan.state.y, H),
+      });
+      const before = new Map(
+        slots.flat().map((slot) => {
+          const offset = dealer.offset(slot.el);
+          const from = at(slot);
+          return [slot.el, offset ? add(offset, from) : from];
+        }),
+      );
+      const previous = current;
+      decks();
+      if (dealt.current) {
+        current = current.map((deck, l) => {
+          const inView = viewAt(depth(l, pan.state.z));
+          return keepInView(
+            deck,
+            previous[l],
+            deck.map((_, i) => i).filter((i) => inView(at(spot(l, i)))),
+            (card) => field[l][card].item,
+            KEEP,
+          );
+        });
+      } else pan.home();
+      const next = current;
+      seat(next);
+
+      const moves: (Move & { el: HTMLElement; scale: number })[] = [];
+      next.forEach((deck, l) => {
+        const z = depth(l, pan.state.z);
+        if (z >= NEAR - 1) return;
+        const inView = viewAt(z);
+        for (const card of deck) {
+          const { el, scale, ...slot } = slots[l][card];
+          const from = before.get(el)!;
+          const to = at(slot);
+          const seen = dealer.flying(el) || inView(from);
+          if (seen || inView(to)) moves.push({ el, scale, from, to });
+        }
+      });
+      dealer.deal(moves);
+      pan.draw();
+      pan.wake();
+    };
 
     // Tabbing to a card flies to it
     const onFocus = (e: FocusEvent) => {
@@ -155,11 +240,13 @@ function Field({ cards }: { cards: Card[] }) {
     stage.addEventListener('focusin', onFocus);
 
     return () => {
+      redeal.current = null;
+      dealer.stop();
       pan.destroy();
       observer.disconnect();
       stage.removeEventListener('focusin', onFocus);
     };
-  }, [view, field, perLayer, cols, rows]);
+  }, [view, field, perLayer, cols, rows, dealt, redeal]);
 
   return (
     <div

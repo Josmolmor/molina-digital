@@ -45,16 +45,17 @@ export function StashCanvas({
   const [mix, setMix] = useState<{ filter: string; ids: number[] } | null>(
     null,
   );
-  const [run, setRun] = useState(0);
   const reduced = useReducedMotion();
 
   const shuffled = mix !== null && mix.filter === filter;
-  const ordered = useMemo(() => {
-    if (!shuffled) return cards;
+  const order = useMemo(() => {
+    if (!shuffled) return null;
     const rank = new Map(mix.ids.map((id, i) => [id, i]));
-    return [...cards].sort(
-      (a, b) => (rank.get(a.id) ?? -1) - (rank.get(b.id) ?? -1),
-    );
+    return cards
+      .map((_, i) => i)
+      .sort(
+        (a, b) => (rank.get(cards[a].id) ?? -1) - (rank.get(cards[b].id) ?? -1),
+      );
   }, [cards, mix, shuffled]);
 
   const changeView = (next: View) => {
@@ -66,13 +67,14 @@ export function StashCanvas({
 
   return (
     <>
-      {/* Keyed: a new view, filter or order starts back at the centre */}
+      {/* Keyed: a new view or filter starts back at the centre. A new order doesn't:
+          the cards stay mounted and move */}
       <main
-        key={`${view}-${run}-${filter}`}
+        key={`${view}-${filter}`}
         className="animate-stash-in motion-reduce:animate-stash-fade fixed inset-0"
       >
         <h1 className="sr-only">Stash</h1>
-        <Component cards={ordered} reduced={reduced} />
+        <Component cards={cards} order={order} reduced={reduced} />
       </main>
 
       <Toolbar
@@ -80,14 +82,10 @@ export function StashCanvas({
         onViewChange={changeView}
         shuffled={shuffled}
         canShuffle={cards.length > 1}
-        onShuffle={() => {
-          setMix({ filter, ids: shuffle(cards.map((card) => card.id)) });
-          setRun((r) => r + 1);
-        }}
-        onReset={() => {
-          setMix(null);
-          setRun((r) => r + 1);
-        }}
+        onShuffle={() =>
+          setMix({ filter, ids: shuffle(cards.map((card) => card.id)) })
+        }
+        onReset={() => setMix(null)}
       />
     </>
   );

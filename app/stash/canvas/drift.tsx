@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { useUntabbableCopies, useViewport } from './hooks';
-import { arrange, masonry, wrap } from './masonry';
+import { useOrder, useUntabbableCopies, useViewport } from './hooks';
+import { arrange, masonry, rearrange, wrap, type Slot } from './masonry';
 import { createPan, type PanState } from './pan';
+import { add, createDealer, fade, type Point } from './shuffle';
 import type { ViewProps } from './types';
 
 const GAP = 20;
@@ -22,10 +23,11 @@ function plane({ mx, my }: PanState) {
 }
 
 /* Endless masonry. Also what the other views fall back to */
-export function Drift({ cards, reduced }: ViewProps) {
+export function Drift({ cards, order, reduced }: ViewProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const planeRef = useRef<HTMLDivElement>(null);
   const view = useViewport();
+  const { dealt, redeal } = useOrder(order);
   const [rows, setRows] = useState(0);
 
   const spread = reduced ? 1.1 : SPREAD;
@@ -51,13 +53,29 @@ export function Drift({ cards, reduced }: ViewProps) {
     if (!stage || !planeEl || !view || !total) return;
 
     const els = [...planeEl.children] as HTMLElement[];
-    let wall: ReturnType<typeof masonry>;
+    let heights: number[];
+    let width: number;
+    let places: Slot[]; // of each card
+    let cardIn = rearrange(slots, cols, rowCount, dealt.current);
+
+    const build = () => {
+      const wall = masonry(
+        cardIn.map((i) => heights[i]),
+        cols,
+        colW,
+        GAP,
+      );
+      width = wall.width;
+      places = [];
+      cardIn.forEach((i, slot) => (places[i] = wall.slots[slot]));
+    };
 
     const measure = () => {
-      const heights = els.map((el) => el.offsetHeight);
-      wall = masonry(heights, cols, colW, GAP);
+      heights = els.map((el) => el.offsetHeight);
+      build();
       // Too short to loop unseen: add rows
-      if (wall.shortest < needH + Math.max(...heights) && rowCount < 40)
+      const { shortest } = masonry(heights, cols, colW, GAP);
+      if (shortest < needH + Math.max(...heights) && rowCount < 40)
         setRows(rowCount + 2);
     };
     measure();
@@ -65,9 +83,11 @@ export function Drift({ cards, reduced }: ViewProps) {
     const shown = new Map<HTMLElement, boolean>();
     const limitX = (view.w * spread) / 2 + colW / 2;
     const at = (i: number, s: PanState) => ({
-      x: wrap(wall.slots[i].x + s.x, wall.width),
-      y: wrap(wall.slots[i].y + s.y, wall.slots[i].period),
+      x: wrap(places[i].x + s.x, width),
+      y: wrap(places[i].y + s.y, places[i].period),
     });
+
+    const dealer = createDealer(() => pan.wake());
 
     const pan = createPan(stage, {
       reduced,
@@ -76,8 +96,8 @@ export function Drift({ cards, reduced }: ViewProps) {
         els.forEach((el, i) => {
           const { x, y } = at(i, s);
           const visible =
-            Math.abs(x) < limitX &&
-            Math.abs(y) < needH / 2 + wall.slots[i].h / 2;
+            dealer.flying(el) ||
+            (Math.abs(x) < limitX && Math.abs(y) < needH / 2 + places[i].h / 2);
           if (shown.get(el) !== visible) {
             shown.set(el, visible);
             // A tabbable card must stay focusable; opacity keeps it so
@@ -87,10 +107,40 @@ export function Drift({ cards, reduced }: ViewProps) {
               el.style.visibility = visible ? 'visible' : 'hidden';
           }
           if (visible)
-            el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
+            el.style.translate = `calc(${x}px - 50%) calc(${y}px - 50%)`;
         });
       },
     });
+
+    redeal.current = () => {
+      const now = els.map((el, i) => {
+        const offset = dealer.offset(el);
+        const from = at(i, pan.state);
+        return offset ? add(offset, from) : from;
+      });
+      const inAir = els.map(dealer.flying);
+      cardIn = rearrange(slots, cols, rowCount, dealt.current, cardIn);
+      build();
+      if (!dealt.current) pan.home();
+
+      if (reduced) fade(stage);
+      else {
+        // Only what's on screen before or after; the rest just moves
+        const onScreen = (i: number, p: Point) =>
+          Math.abs(p.x) < (view.w + cardW) / 2 &&
+          Math.abs(p.y) < (view.h + places[i].h) / 2;
+        dealer.deal(
+          cardIn.flatMap((i) => {
+            const to = at(i, pan.state);
+            const seen = inAir[i] || onScreen(i, now[i]);
+            if (!seen && !onScreen(i, to)) return [];
+            return { el: els[i], from: now[i], to };
+          }),
+        );
+      }
+      pan.draw();
+      pan.wake();
+    };
 
     const observer = new ResizeObserver(() => {
       measure();
@@ -110,11 +160,26 @@ export function Drift({ cards, reduced }: ViewProps) {
     planeEl.addEventListener('focusin', onFocus);
 
     return () => {
+      redeal.current = null;
+      dealer.stop();
       pan.destroy();
       observer.disconnect();
       planeEl.removeEventListener('focusin', onFocus);
     };
-  }, [view, slots, total, cols, colW, needH, rowCount, spread, reduced]);
+  }, [
+    view,
+    slots,
+    total,
+    cols,
+    cardW,
+    colW,
+    needH,
+    rowCount,
+    spread,
+    reduced,
+    dealt,
+    redeal,
+  ]);
 
   return (
     <div

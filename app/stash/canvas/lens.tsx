@@ -12,9 +12,10 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import { Drift } from './drift';
-import { useViewport } from './hooks';
-import { arrange, masonry, wrap } from './masonry';
+import { useOrder, useViewport } from './hooks';
+import { arrange, masonry, rearrange, wrap } from './masonry';
 import { createPan } from './pan';
+import { add, depart, fade, sample, type Flight, type Point } from './shuffle';
 import type { Card, ViewProps } from './types';
 
 const GAP = 18;
@@ -184,10 +185,11 @@ function paint(card: Card, width: number) {
   return { canvas, height, load };
 }
 
-export function Lens({ cards, reduced }: ViewProps) {
+export function Lens({ cards, order, reduced }: ViewProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const view = useViewport();
+  const { dealt, redeal } = useOrder(order);
   const [open, setOpen] = useState<Card | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -243,8 +245,10 @@ export function Lens({ cards, reduced }: ViewProps) {
     // Enough rows that every column outgrows the screen
     const tallest = Math.max(...faces.map((f) => f.height));
     const build = (rows: number) => {
-      const index = arrange(cols, rows, cards.length).map((slot) => slot.item);
+      const slots = arrange(cols, rows, cards.length);
+      const index = slots.map((slot) => slot.item);
       return {
+        slots,
         index,
         wall: masonry(
           index.map((i) => faces[i].height),
@@ -255,9 +259,9 @@ export function Lens({ cards, reduced }: ViewProps) {
       };
     };
     let rows = Math.max(3, Math.ceil(cards.length / cols));
-    let { index, wall } = build(rows);
+    let { slots, index, wall } = build(rows);
     while (wall.shortest < view.h * spread + tallest && rows < 60)
-      ({ index, wall } = build(++rows));
+      ({ slots, index, wall } = build(++rows));
 
     const scene = new Transform();
     const geometry = new Plane(gl, { widthSegments: 16, heightSegments: 16 });
@@ -287,8 +291,31 @@ export function Lens({ cards, reduced }: ViewProps) {
       const mesh = new Mesh(gl, { geometry, program });
       mesh.frustumCulled = false;
       mesh.setParent(scene);
-      return { item, mesh, uPos, slot: wall.slots[i] };
+      return {
+        item,
+        mesh,
+        uPos,
+        slot: wall.slots[i],
+        flight: null as Flight | null,
+        offset: null as Point | null,
+      };
     });
+
+    /* Seats every tile for the current order; returns them in slot order */
+    let tileIn: number[] = [];
+    const seat = () => {
+      tileIn = rearrange(slots, cols, rows, dealt.current, tileIn);
+      wall = masonry(
+        tileIn.map((i) => faces[index[i]].height),
+        cols,
+        colW,
+        GAP,
+      );
+      tileIn.forEach((i, slot) => (tiles[i].slot = wall.slots[slot]));
+      return tileIn.map((i) => tiles[i]);
+    };
+    seat();
+    let dealtAt = 0;
 
     const place = (slot: (typeof tiles)[number]['slot']) => ({
       x: wrap(slot.x + pan.state.x, wall.width),
@@ -308,16 +335,54 @@ export function Lens({ cards, reduced }: ViewProps) {
         shared.uShift.value = reduced
           ? [0, 0]
           : [Math.tanh(s.mx / 3) * 0.012, -Math.tanh(s.my / 3) * 0.012];
+        const elapsed = performance.now() - dealtAt;
+        let flying = false;
         for (const tile of tiles) {
-          const { x, y } = place(tile.slot);
+          let { x, y } = place(tile.slot);
+          if (tile.flight) {
+            tile.offset = sample(tile.flight, elapsed);
+            if (tile.offset) {
+              flying = true;
+              x += tile.offset.x;
+              y += tile.offset.y;
+            } else tile.flight = null;
+          }
           tile.mesh.visible =
             Math.abs(x) < (view.w * spread) / 2 + colW / 2 &&
             Math.abs(y) < (view.h * spread) / 2 + tile.slot.h / 2;
           tile.uPos.value = [x, -y]; // GL's y points up
         }
         renderer.render({ scene });
+        return flying;
       },
     });
+
+    redeal.current = () => {
+      const now = new Map(
+        tiles.map((tile) => {
+          const from = place(tile.slot);
+          return [tile, tile.offset ? add(tile.offset, from) : from];
+        }),
+      );
+      const ordered = seat();
+      if (!dealt.current) pan.home();
+
+      if (reduced) fade(stage);
+      else {
+        const onScreen = (tile: (typeof tiles)[number], p: Point) =>
+          Math.abs(p.x) < (view.w * spread + colW) / 2 &&
+          Math.abs(p.y) < (view.h * spread + tile.slot.h) / 2;
+        for (const tile of ordered) {
+          const from = now.get(tile)!;
+          const to = place(tile.slot);
+          if (tile.offset || onScreen(tile, from) || onScreen(tile, to))
+            tile.flight = depart({ from, to });
+        }
+        dealtAt = performance.now();
+      }
+      pan.draw();
+      pan.wake();
+    };
 
     /* Undo the lens to find which tile is under the pointer */
     const hit = (clientX: number, clientY: number) => {
@@ -358,15 +423,16 @@ export function Lens({ cards, reduced }: ViewProps) {
 
     return () => {
       alive = false;
+      redeal.current = null;
       pan.destroy();
       stage.removeEventListener('click', onClick);
       canvas.removeEventListener('pointermove', onHover);
       canvas.remove();
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, [view, cards, reduced]);
+  }, [view, cards, reduced, dealt, redeal]);
 
-  if (failed) return <Drift cards={cards} reduced={reduced} />;
+  if (failed) return <Drift cards={cards} order={order} reduced={reduced} />;
 
   return (
     <div ref={stageRef} className="stash-stage">
