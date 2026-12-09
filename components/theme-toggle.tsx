@@ -1,10 +1,13 @@
 'use client';
 
+import { JoseCursor } from '@/components/jose/jose-cursor';
+import { useJose } from '@/components/jose/use-jose';
+import { useSpree } from '@/components/jose/use-spree';
 import { DevicesIcon } from '@/components/ui/icons/devices';
 import { MoonIcon } from '@/components/ui/icons/moon';
 import { SunIcon } from '@/components/ui/icons/sun';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type ThemePreference = 'light' | 'dark' | 'system';
 
@@ -54,6 +57,10 @@ export const ThemeToggle = () => {
   const [preference, setPreference] = useState<ThemePreference>('system');
   const [isMounted, setIsMounted] = useState(false);
   const reducedMotion = useReducedMotion();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const jose = useJose({ dismissOnScroll: true });
+  // Two clicks reach any theme, so four in a row isn't choosing
+  const isSpree = useSpree(4, 3000);
 
   useEffect(() => {
     setPreference(getStoredTheme());
@@ -72,6 +79,14 @@ export const ThemeToggle = () => {
     const nextPreference = nextTheme[preference];
     applyTheme(nextPreference);
     setPreference(nextPreference);
+
+    if (isSpree()) {
+      jose.perform(async (j) => {
+        const rect = buttonRef.current!.getBoundingClientRect();
+        j.appear({ x: rect.right + 8, y: rect.bottom + 10 });
+        await j.say("It's not a strobe light.");
+      });
+    }
   };
 
   const Icon =
@@ -82,28 +97,32 @@ export const ThemeToggle = () => {
         : MoonIcon;
 
   return (
-    <button
-      type="button"
-      aria-label={`Theme: ${themeLabels[preference]}. Change theme.`}
-      onClick={cycleTheme}
-      className="-ml-1 inline-flex cursor-pointer items-center rounded-full p-1 transition-[shadow,transform] duration-250 ease hover:rotate-4 hover:ring-2 hover:ring-primary motion-reduce:transition-none"
-    >
-      {isMounted ? (
-        <AnimatePresence mode="popLayout" initial={!reducedMotion}>
-          <motion.span
-            key={preference}
-            className="inline-flex"
-            initial={reducedMotion ? { opacity: 0 } : iconHidden}
-            animate={reducedMotion ? { opacity: 1 } : iconVisible}
-            exit={reducedMotion ? { opacity: 0 } : iconHidden}
-            transition={reducedMotion ? { duration: 0 } : iconTransition}
-          >
-            <Icon className="size-5 shrink-0" />
-          </motion.span>
-        </AnimatePresence>
-      ) : (
-        <span className="size-5 shrink-0" aria-hidden="true" />
-      )}
-    </button>
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-label={`Theme: ${themeLabels[preference]}. Change theme.`}
+        onClick={cycleTheme}
+        className="-ml-1 inline-flex cursor-pointer items-center rounded-full p-1 transition-[shadow,transform] duration-250 ease hover:rotate-4 hover:ring-2 hover:ring-primary motion-reduce:transition-none"
+      >
+        {isMounted ? (
+          <AnimatePresence mode="popLayout" initial={!reducedMotion}>
+            <motion.span
+              key={preference}
+              className="inline-flex"
+              initial={reducedMotion ? { opacity: 0 } : iconHidden}
+              animate={reducedMotion ? { opacity: 1 } : iconVisible}
+              exit={reducedMotion ? { opacity: 0 } : iconHidden}
+              transition={reducedMotion ? { duration: 0 } : iconTransition}
+            >
+              <Icon className="size-5 shrink-0" />
+            </motion.span>
+          </AnimatePresence>
+        ) : (
+          <span className="size-5 shrink-0" aria-hidden="true" />
+        )}
+      </button>
+      <JoseCursor jose={jose} fixed />
+    </>
   );
 };

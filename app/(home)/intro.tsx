@@ -1,9 +1,16 @@
-import { SectionHeading } from './section-heading';
-import { Separator } from '@/components/ui/separator';
+import { Title } from './title';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { RotatingGlobe } from '@/components/rotating-globe';
 import { SparklesIcon } from '@/components/ui/icons/sparkles';
 import { HoverBlob } from '@/components/ui/hover-blob';
+import { Separator } from '@/components/ui/separator';
+
+const LINKS = [
+  { label: '@mlndev', href: 'https://x.com/mlndev' },
+  { label: 'Github', href: 'https://github.com/josmolmor' },
+  { label: 'Linkedin', href: 'https://www.linkedin.com/in/josmolmor/' },
+  { label: 'Contact', href: 'mailto:molinamw@gmail.com' },
+];
 
 // Started working in September 2016 (month index 8)
 const CAREER_START = { year: 2016, month: 8 };
@@ -43,34 +50,31 @@ const WavyStrike = ({ children }: { children: React.ReactNode }) => (
 export const Intro = () => {
   return (
     <section className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <SectionHeading />
-        <div className="flex items-center gap-4 -mb-1 md:-mb-0.5">
-          <a
-            href="https://github.com/josmolmor"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group relative"
+      <header className="flex flex-col gap-6">
+        <div className="relative z-20 flex min-h-8 items-center justify-between gap-2 sm:gap-4">
+          <nav
+            aria-label="Elsewhere"
+            className="flex flex-wrap gap-x-3 text-sm sm:gap-x-4 sm:text-base"
           >
-            <span>Github</span>
-            <span className="rounded absolute bottom-0 left-0 h-0.5 w-full origin-bottom-right scale-x-0 bg-primary transition-transform ease-out-quad group-hover:origin-bottom-left group-hover:scale-x-100" />
-          </a>
-          <a
-            href="https://www.linkedin.com/in/josmolmor/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group relative"
-          >
-            <span>Linkedin</span>
-            <span className="rounded absolute bottom-0 left-0 h-0.5 w-full origin-bottom-right scale-x-0 bg-primary transition-transform ease-out-quad group-hover:origin-bottom-left group-hover:scale-x-100" />
-          </a>
-          <a href="mailto:molinamw@gmail.com" className="group relative">
-            <span>Contact</span>
-            <span className="rounded absolute bottom-0 left-0 h-0.5 w-full origin-bottom-right scale-x-0 bg-primary transition-transform ease-out-quad group-hover:origin-bottom-left group-hover:scale-x-100" />
-          </a>
+            {LINKS.map(({ label, href }) => (
+              <a
+                key={label}
+                href={href}
+                {...(href.startsWith('http') && {
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                })}
+                className="group relative"
+              >
+                {label}
+                <span className="absolute bottom-0 left-0 h-0.5 w-full origin-bottom-right scale-x-0 rounded bg-primary transition-transform ease-out-quad group-hover:origin-bottom-left group-hover:scale-x-100" />
+              </a>
+            ))}
+          </nav>
           <ThemeToggle />
         </div>
-      </div>
+        <Title />
+      </header>
       <Separator />
       <div className="flex flex-col gap-2">
         <span>Squinting at a screen counting pixels for a living.</span>

@@ -10,10 +10,18 @@
   --surface-shift-active: -0.04;
   --card: oklch(from var(--background) calc(l + var(--surface-shift)) c h);
   /* Surface steps built in CSS: Tailwind's canonicalizer strips the spaces around `+` in arbitrary calc(), which breaks them. */
-  --card-active: oklch(from var(--background) calc(l + var(--surface-shift-active)) c h);
-  --scrub-hover: oklch(from var(--background) calc(l + var(--surface-shift) * 1.6) c h);
-  --scrub-range: oklch(from var(--background) calc(l + var(--surface-shift) * 3) c h);
-  --scrub-range-hover: oklch(from var(--background) calc(l + var(--surface-shift) * 4) c h);
+  --card-active: oklch(
+    from var(--background) calc(l + var(--surface-shift-active)) c h
+  );
+  --scrub-hover: oklch(
+    from var(--background) calc(l + var(--surface-shift) * 1.6) c h
+  );
+  --scrub-range: oklch(
+    from var(--background) calc(l + var(--surface-shift) * 3) c h
+  );
+  --scrub-range-hover: oklch(
+    from var(--background) calc(l + var(--surface-shift) * 4) c h
+  );
   --card-foreground: oklch(0.1461 0.0153 297.71);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.1461 0.0153 297.71);
@@ -936,6 +944,115 @@ canvas {
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+  }
+}
+
+/*
+ * Selection box (components/jose). It arrives like someone dragged it over the name: the frame
+ * opens from the top left, then the handles and label land. Nothing shows
+ * until data-drawn; what's inside the box never animates.
+ */
+.selection {
+  --draw-at: 0ms;
+  --draw: 450ms;
+  --drawn: calc(var(--draw-at) + var(--draw) - 60ms);
+}
+
+.selection:not([data-drawn])
+  :is(.selection-frame, .selection-grip, .selection-label) {
+  display: none;
+}
+/* Hidden, not gone: the keyboard can still reach the one that selects it */
+.selection:not([data-drawn]) .selection-knob {
+  opacity: 0;
+  pointer-events: none;
+}
+.selection[data-instant]
+  :is(.selection-frame i, .selection-knob, .selection-label) {
+  animation: none !important;
+}
+
+.selection-frame {
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  color: var(--primary);
+
+  i {
+    position: absolute;
+    inset: 0;
+    animation: var(--draw) cubic-bezier(0.77, 0, 0.175, 1) var(--draw-at) both;
+  }
+}
+
+/* Every edge only scales along its own length, so it stays 1px thick */
+.selection-frame .selection-top {
+  border-top: 1px solid;
+  transform-origin: left;
+  animation-name: selection-x;
+}
+.selection-frame .selection-left {
+  border-left: 1px solid;
+  transform-origin: top;
+  animation-name: selection-y;
+}
+.selection-frame .selection-right {
+  border-right: 1px solid;
+  transform-origin: top;
+  animation-name: selection-right;
+}
+.selection-frame .selection-bottom {
+  border-bottom: 1px solid;
+  transform-origin: left;
+  animation-name: selection-bottom;
+}
+
+.selection-knob {
+  animation: selection-pop 180ms cubic-bezier(0.23, 1, 0.32, 1)
+    calc(var(--drawn) + var(--i) * 35ms) both;
+}
+.selection-label {
+  animation: selection-fade 180ms cubic-bezier(0.23, 1, 0.32, 1)
+    calc(var(--drawn) + 140ms) both;
+}
+
+@keyframes selection-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes selection-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes selection-right {
+  from {
+    transform: translateX(-100%) scaleY(0);
+  }
+}
+@keyframes selection-bottom {
+  from {
+    transform: translateY(-100%) scaleX(0);
+  }
+}
+@keyframes selection-pop {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+@keyframes selection-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selection-frame i,
+  .selection-knob,
+  .selection-label {
+    animation: selection-fade 200ms ease-out var(--draw-at) both !important;
   }
 }
 
