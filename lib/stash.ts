@@ -1,3 +1,5 @@
+import { unstable_cache } from 'next/cache';
+
 import { redis } from '@/lib/redis';
 import { parseYouTube, youTubeWatchUrl } from '@/lib/youtube';
 
@@ -49,9 +51,8 @@ export const STASH_IMAGE_TYPES = new Set([
 /* Telegram's GIFs ("animations") are silent MP4 loops */
 export const STASH_ANIMATION_TYPES = new Set(['video/mp4', 'image/gif']);
 
-export function isAnimation(mimeType: string) {
-  return mimeType.startsWith('video/');
-}
+/* Lives in stash-media.ts so the browser can use it; re-exported for the server */
+export { isAnimation } from '@/lib/stash-media';
 
 const ITEMS_KEY = 'stash:items';
 const ORDER_KEY = 'stash:order';
@@ -123,6 +124,20 @@ export async function getItems(): Promise<StashItem[]> {
     .map((id) => items[String(id)])
     .filter((item): item is StashItem => Boolean(item));
 }
+
+/* Revalidate this tag whenever the stash changes (the bot does) */
+export const STASH_TAG = 'stash';
+
+/*
+ * The page's read, cached: switching filters re-renders the page, and
+ * would otherwise go back to Redis every time. Cleared by the bot on every
+ * change; the hour is a safety net for edits made straight in Redis. The
+ * bot itself reads uncached (getItems), so it always sees what it wrote.
+ */
+export const getCachedItems = unstable_cache(getItems, ['stash-items'], {
+  tags: [STASH_TAG],
+  revalidate: 3600,
+});
 
 /* ------------------------------------------------------------------ */
 /* Link previews                                                       */

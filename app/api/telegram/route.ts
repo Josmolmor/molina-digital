@@ -1,15 +1,17 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 
 import {
   addItem,
   fetchLinkPreview,
+  getItem,
   getItems,
   mergeTags,
   normalizeTag,
   removeItem,
   STASH_ANIMATION_TYPES,
   STASH_IMAGE_TYPES,
+  STASH_TAG,
   updateItem,
   type StashItem,
 } from '@/lib/stash';
@@ -29,9 +31,15 @@ const HELP = [
   'Add #hashtags anywhere to tag it.',
   'Reply #tags to a saved message to tag it later.',
   'Reply /untag #tag to remove a tag.',
-  'Reply /delete to remove it.',
+  'Reply /delete to remove it, or send /delete <id>.',
   '/tags lists every tag.',
 ].join('\n');
+
+/* The page's data is cached (getCachedItems): drop it, then the page */
+function revalidateStash() {
+  revalidateTag(STASH_TAG);
+  revalidatePath('/stash');
+}
 
 /* Hash both sides so timingSafeEqual gets equal lengths and leaks nothing */
 function isAuthorized(request: Request) {
@@ -226,6 +234,19 @@ function react(message: TelegramMessage, emoji: string) {
   });
 }
 
+/* A one-line reminder of an item, for confirmations */
+function describe(item: StashItem) {
+  const text =
+    item.kind === 'text'
+      ? item.text
+      : item.kind === 'link'
+        ? (item.preview?.title ?? item.url)
+        : item.note ||
+          (item.mimeType.startsWith('video/') ? 'a GIF' : 'an image');
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+
 function formatTags(tags: string[]) {
   return tags.map((tag) => `#${tag}`).join(' ');
 }
@@ -244,7 +265,7 @@ async function retag(
     await reply(message, 'Not in the stash.');
     return true;
   }
-  revalidatePath('/stash');
+  revalidateStash();
   await react(message, '👍');
   return true;
 }
@@ -254,16 +275,27 @@ async function handle(message: TelegramMessage) {
   const parsed = parseMessage(message);
 
   if (command === '/delete' || command === '/rm') {
-    const target = message.reply_to_message?.message_id;
-    if (!target) {
-      await reply(message, 'Reply /delete to the message you want to remove.');
+    // By id ("/delete 65"), for items whose message is gone or hard to find;
+    // otherwise the message being replied to
+    const arg = message.text?.trim().split(/\s+/)[1];
+    const byId = arg !== undefined;
+    const target = byId ? Number(arg) : message.reply_to_message?.message_id;
+    if (!target || !Number.isSafeInteger(target)) {
+      await reply(
+        message,
+        byId
+          ? `"${arg}" isn't an item id.`
+          : 'Reply /delete to the message you want to remove, or send /delete <id>.',
+      );
       return;
     }
+    // Read first: by id there's no message on screen, so say what went
+    const item = byId ? await getItem(target) : null;
     const removed = await removeItem(target);
-    if (removed) revalidatePath('/stash');
-    await (removed
-      ? react(message, '👌')
-      : reply(message, 'Not in the stash.'));
+    if (removed) revalidateStash();
+    if (!removed) await reply(message, 'Not in the stash.');
+    else if (item) await reply(message, `Removed ${target}: ${describe(item)}`);
+    else await react(message, '👌');
     return;
   }
 
@@ -323,7 +355,7 @@ async function handle(message: TelegramMessage) {
   }
 
   await addItem(item);
-  revalidatePath('/stash');
+  revalidateStash();
   await react(message, '👍');
 }
 

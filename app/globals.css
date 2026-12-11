@@ -1008,11 +1008,11 @@ canvas {
 }
 
 .selection-knob {
-  animation: selection-pop 180ms cubic-bezier(0.23, 1, 0.32, 1)
+  animation: selection-pop 180ms var(--ease-out-quint)
     calc(var(--drawn) + var(--i) * 35ms) both;
 }
 .selection-label {
-  animation: selection-fade 180ms cubic-bezier(0.23, 1, 0.32, 1)
+  animation: selection-fade 180ms var(--ease-out-quint)
     calc(var(--drawn) + 140ms) both;
 }
 
@@ -1083,6 +1083,64 @@ html:has(dialog[data-lightbox][open]) {
   left: 50%;
   will-change: transform, translate;
 }
+/*
+ * Fresh cards cut their top-right corner around the red dot. The bite is a
+ * diamond whose corners all round with --r: its two inner corners share the
+ * dot's center, so the cut is a clean arc --gap away from the dot. Every
+ * value comes from the dot size and the gap.
+ */
+.stash-fresh {
+  --check: 12px;
+  --gap: 3px;
+  --r: calc(var(--check) / 2 + var(--gap));
+  --c: calc(var(--r) * sqrt(2));
+}
+/* Without border-shape: the dot sits on the corner with a ring (see StashCard) */
+@supports (border-shape: polygon(round 1px, 0 0, 100% 0, 100% 100%)) {
+  .stash-fresh > :first-child {
+    border-shape: polygon(
+      round var(--r),
+      0 0,
+      calc(100% - var(--c)) 0,
+      calc(100% - var(--c) * 2) var(--c),
+      calc(100% - var(--c)) calc(var(--c) * 2),
+      100% var(--c),
+      100% 100%,
+      0 100%
+    );
+  }
+  /* The dot moves into the bite: the card itself keeps the gap now */
+  .stash-fresh .stash-fresh-dot {
+    top: calc(var(--c) - var(--check) / 2);
+    right: calc(var(--c) - var(--check) / 2);
+    box-shadow: none;
+  }
+}
+
+/* Where a pan to a card (the timeline's Find on canvas) landed: a ring that fades */
+.stash-slot [data-stash-id][data-flash] {
+  animation: stash-flash 1400ms var(--ease-out-quint) both;
+}
+@keyframes stash-flash {
+  from {
+    outline: 2px solid color-mix(in oklab, var(--foreground) 80%, transparent);
+    outline-offset: 6px;
+  }
+  to {
+    outline: 2px solid transparent;
+    outline-offset: 3px;
+  }
+}
+/* Few results (canvas/few.tsx) have no slots: the same ring on the card */
+.stash-few [data-stash-id][data-flash] {
+  animation: stash-flash 1400ms var(--ease-out-quint) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stash-few [data-stash-id][data-flash],
+  .stash-slot [data-stash-id][data-flash] {
+    animation-duration: 1ms;
+  }
+}
 /* Dozens of blurs inside 3D layers are too slow */
 .stash-slot [class*='backdrop-blur']:not(dialog *) {
   backdrop-filter: none;
@@ -1145,8 +1203,8 @@ html:has(dialog[data-lightbox][open]) {
 }
 
 @theme {
-  --animate-stash-in: stash-in 0.3s cubic-bezier(0.23, 1, 0.32, 1) both;
-  --animate-stash-fade: stash-fade 0.15s cubic-bezier(0.23, 1, 0.32, 1) both;
+  --animate-stash-in: stash-in 0.3s var(--ease-out-quint) both;
+  --animate-stash-fade: stash-fade 0.15s var(--ease-out-quint) both;
   --animate-hand-click: hand-click 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   --animate-hat-toss: hat-toss 0.75s cubic-bezier(0.4, 0, 0.2, 1) both;
   --animate-puff-rise: puff-rise 0.45s cubic-bezier(0.4, 0, 0.2, 1) both;
@@ -1163,4 +1221,150 @@ html:has(dialog[data-lightbox][open]) {
 .cursor-none,
 .cursor-none * {
   cursor: none;
+}
+
+/*
+ * Tooltips (components/ui/tooltip.tsx). Radix tells the two kinds of open
+ * apart: delayed-open is the first, after the wait; instant-open is the
+ * next one, reached while the last is still up. Only the first eases in.
+ * The one being left fades out briefly, so moving between triggers is a
+ * crossfade instead of a hard cut with an empty frame in between.
+ */
+.tooltip {
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+}
+.tooltip[data-state='delayed-open'] {
+  animation: tooltip-in 150ms var(--ease-out-quint) both;
+}
+.tooltip[data-state='closed'] {
+  animation: tooltip-out 100ms ease-out both;
+}
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes tooltip-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tooltip[data-state='delayed-open'] {
+    animation-name: tooltip-fade-in;
+  }
+}
+@keyframes tooltip-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * Popovers (components/ui/popover.tsx): the stash's sentence menus. They
+ * grow out of the word that opened them (Radix sets the origin there) and
+ * fade out quicker than they came. The phone panel is bigger, so it
+ * unfolds a little slower and from a little higher.
+ */
+.popover {
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+.popover[data-state='open'] {
+  animation: popover-in 180ms var(--ease-out-quint) both;
+}
+.popover[data-state='closed'] {
+  animation: popover-out 120ms ease-out both;
+}
+.popover-panel[data-state='open'] {
+  animation: popover-panel-in 220ms var(--ease-out-quint) both;
+}
+.popover-panel[data-state='closed'] {
+  animation: popover-panel-out 150ms ease-out both;
+}
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes popover-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes popover-panel-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 -4px;
+  }
+}
+@keyframes popover-panel-out {
+  to {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+/* Reduced motion: still a soft arrival, without anything moving */
+@media (prefers-reduced-motion: reduce) {
+  .popover[data-state='open'],
+  .popover-panel[data-state='open'] {
+    animation: popover-fade-in 120ms ease-out both;
+  }
+  .popover[data-state='closed'],
+  .popover-panel[data-state='closed'] {
+    animation: popover-out 120ms ease-out both;
+  }
+}
+@keyframes popover-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/*
+ * The stash's control bars arrive like the way home beside them: a short
+ * slide from their own edge, a fade, a blur clearing. CSS, not Motion: it
+ * plays while the canvas builds on the main thread, and a compositor
+ * animation doesn't stall there. Reading order: top at 50ms, bottom at 100ms.
+ */
+.stash-bar-top,
+.stash-bar-bottom {
+  /* Longhands: the CSS compiler rewrites a name-less shorthand to none */
+  animation-duration: 300ms;
+  animation-timing-function: var(--ease-out-quint);
+  animation-fill-mode: both;
+}
+.stash-bar-top {
+  animation-name: stash-bar-from-top;
+  animation-delay: 50ms;
+}
+.stash-bar-bottom {
+  animation-name: stash-bar-from-bottom;
+  animation-delay: 100ms;
+}
+@keyframes stash-bar-from-top {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+    filter: blur(4px);
+  }
+}
+@keyframes stash-bar-from-bottom {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+    filter: blur(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stash-bar-top,
+  .stash-bar-bottom {
+    animation-name: stash-bar-fade;
+  }
+}
+@keyframes stash-bar-fade {
+  from {
+    opacity: 0;
+  }
 }

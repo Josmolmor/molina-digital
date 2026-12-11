@@ -1,4 +1,9 @@
-import { getItem, STASH_IMAGE_TYPES } from '@/lib/stash';
+import {
+  fetchLinkPreview,
+  getItem,
+  STASH_IMAGE_TYPES,
+  updateItem,
+} from '@/lib/stash';
 import { parseYouTube, youTubeThumbnail } from '@/lib/youtube';
 
 /* Under Vercel's 4.5MB response cap */
@@ -8,8 +13,14 @@ const MAX_REDIRECTS = 3;
 
 /*
  * Link preview images, same-origin: WebGL (the Lens view) can't draw
- * cross-origin ones. Looked up by stash id, never by URL, so this can't be
- * used as an open proxy.
+ * cross-origin ones, and the image optimizer resizes them from here.
+ * Looked up by stash id, never by URL, so this can't be used as an open
+ * proxy.
+ *
+ * Some sites rotate their preview images: X's card images (card_img) stop
+ * resolving after a while, though the post still has one at a new URL. So
+ * when the stored image is gone, the page is read again and, if it now
+ * points elsewhere, the item keeps the new image: it heals on first view.
  */
 export async function GET(
   _request: Request,
@@ -25,39 +36,63 @@ export async function GET(
     const src = video ? youTubeThumbnail(video) : item.preview?.image;
     if (!src) return notFound();
 
-    const response = await fetchPublic(src);
-    const type = response?.headers.get('content-type')?.split(';')[0] ?? '';
-    if (!response?.ok || !response.body || !STASH_IMAGE_TYPES.has(type)) {
-      await response?.body?.cancel();
-      return notFound();
-    }
+    let image = await loadImage(src);
 
-    const chunks: BlobPart[] = [];
-    let bytes = 0;
-    const reader = response.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_BYTES) {
-        await reader.cancel();
-        return notFound();
+    // YouTube thumbnails don't move; anything else may have
+    if (!image && !video) {
+      const fresh = (await fetchLinkPreview(item.url))?.image;
+      if (fresh && fresh !== src) {
+        image = await loadImage(fresh);
+        // Only the image: the title and description saved with it stay
+        if (image)
+          await updateItem(id, (current) =>
+            current.kind === 'link'
+              ? { ...current, preview: { ...current.preview, image: fresh } }
+              : current,
+          );
       }
-      chunks.push(value as BlobPart);
     }
 
-    return new Response(new Blob(chunks), {
+    // Still nothing: say so for an hour, so a dead link isn't re-read on every view
+    if (!image) return notFound(DEAD_FOR);
+
+    return new Response(image.body, {
       headers: {
-        'Content-Type': type,
+        'Content-Type': image.type,
         'Cache-Control':
           'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
         'X-Content-Type-Options': 'nosniff',
       },
     });
   } catch {
-    // Dead hosts and timeouts: the card just goes without its image
+    // Dead hosts and timeouts: the card shows its placeholder
     return notFound();
   }
+}
+
+/* A raster image under the size cap, read whole; null for anything else */
+async function loadImage(src: string) {
+  const response = await fetchPublic(src).catch(() => null);
+  const type = response?.headers.get('content-type')?.split(';')[0] ?? '';
+  if (!response?.ok || !response.body || !STASH_IMAGE_TYPES.has(type)) {
+    await response?.body?.cancel();
+    return null;
+  }
+
+  const chunks: BlobPart[] = [];
+  let bytes = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value as BlobPart);
+  }
+  return { body: new Blob(chunks), type };
 }
 
 /*
@@ -90,6 +125,14 @@ function isPublic({ protocol, hostname, port }: URL) {
   );
 }
 
-function notFound() {
-  return new Response('Not found', { status: 404 });
+/* Seconds a dead preview stays dead before it's tried again */
+const DEAD_FOR = 3600;
+
+function notFound(cacheFor?: number) {
+  return new Response('Not found', {
+    status: 404,
+    headers: cacheFor
+      ? { 'Cache-Control': `public, max-age=${cacheFor}, s-maxage=${cacheFor}` }
+      : undefined,
+  });
 }

@@ -15,7 +15,16 @@ import { Drift } from './drift';
 import { useOrder, useViewport } from './hooks';
 import { arrange, masonry, rearrange, wrap } from './masonry';
 import { createPan } from './pan';
-import { add, depart, fade, sample, type Flight, type Point } from './shuffle';
+import {
+  add,
+  depart,
+  fade,
+  inBurst,
+  nudge,
+  sample,
+  type Flight,
+  type Point,
+} from './shuffle';
 import type { Card, ViewProps } from './types';
 
 const GAP = 18;
@@ -185,7 +194,7 @@ function paint(card: Card, width: number) {
   return { canvas, height, load };
 }
 
-export function Lens({ cards, order, reduced }: ViewProps) {
+export function Lens({ cards, order, reduced, nav }: ViewProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const view = useViewport();
@@ -315,7 +324,7 @@ export function Lens({ cards, order, reduced }: ViewProps) {
       return tileIn.map((i) => tiles[i]);
     };
     seat();
-    let dealtAt = 0;
+    let dealtAt = -Infinity;
 
     const place = (slot: (typeof tiles)[number]['slot']) => ({
       x: wrap(slot.x + pan.state.x, wall.width),
@@ -372,13 +381,19 @@ export function Lens({ cards, order, reduced }: ViewProps) {
         const onScreen = (tile: (typeof tiles)[number], p: Point) =>
           Math.abs(p.x) < (view.w * spread + colW) / 2 &&
           Math.abs(p.y) < (view.h * spread + tile.slot.h) / 2;
+        const burst = inBurst(dealtAt);
         for (const tile of ordered) {
           const from = now.get(tile)!;
           const to = place(tile.slot);
           if (tile.offset || onScreen(tile, from) || onScreen(tile, to))
-            tile.flight = depart({ from, to });
+            tile.flight = depart({ from, to }, burst || Boolean(tile.offset));
         }
         dealtAt = performance.now();
+        // Shuffled, not sent home: drift the camera too (see nudge)
+        if (dealt.current) {
+          const { x, y } = nudge();
+          pan.driftBy(x, y);
+        }
       }
       pan.draw();
       pan.wake();
@@ -421,18 +436,34 @@ export function Lens({ cards, order, reduced }: ViewProps) {
     stage.addEventListener('click', onClick);
     canvas.addEventListener('pointermove', onHover);
 
+    // No DOM to flash here: the nearest copy of the card, brought to the middle
+    nav.current = {
+      panTo(id) {
+        let best: Point | null = null;
+        for (const tile of tiles) {
+          if (cards[tile.item].id !== id) continue;
+          const p = place(tile.slot);
+          if (!best || Math.hypot(p.x, p.y) < Math.hypot(best.x, best.y))
+            best = p;
+        }
+        if (best) pan.panBy(-best.x, -best.y);
+      },
+    };
+
     return () => {
       alive = false;
       redeal.current = null;
+      nav.current = null;
       pan.destroy();
       stage.removeEventListener('click', onClick);
       canvas.removeEventListener('pointermove', onHover);
       canvas.remove();
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, [view, cards, reduced, dealt, redeal]);
+  }, [view, cards, reduced, dealt, redeal, nav]);
 
-  if (failed) return <Drift cards={cards} order={order} reduced={reduced} />;
+  if (failed)
+    return <Drift cards={cards} order={order} reduced={reduced} nav={nav} />;
 
   return (
     <div ref={stageRef} className="stash-stage">

@@ -19,6 +19,11 @@ export type Pan = {
   /* Jumps back to the middle; flies back in z */
   home: () => void;
   panBy: (x: number, y: number, z?: number) => void;
+  /*
+   * A long, eased glide the canvas makes on its own (a shuffle's drift).
+   * `layers` also flies that many snapZ steps in depth, landing on one
+   */
+  driftBy: (x: number, y: number, layers?: number) => void;
   destroy: () => void;
 };
 
@@ -27,6 +32,13 @@ const FRICTION_MS = 325;
 const GLIDE_MS = 70;
 const MOTION_MS = 130;
 const KEY_STEP = 260;
+/*
+ * A drift is a critically damped spring: it gathers speed, then settles
+ * without overshoot, done in about this long. Slower than GLIDE_MS, which
+ * answers a hand and has to feel instant
+ */
+const DRIFT_MS = 1100;
+const DRIFT_W = 6 / DRIFT_MS; // ~settled by DRIFT_MS
 
 const KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, 1],
@@ -54,6 +66,7 @@ export function createPan(
 ): Pan {
   const state: PanState = { x: 0, y: 0, z: 0, mx: 0, my: 0 };
   const queued = { x: 0, y: 0, z: 0 }; // distance still to glide
+  const drift = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }; // still to drift, and its speed
   const v = { x: 0, y: 0 }; // inertia, px/ms
   const pointers = new Map<number, { x: number; y: number }>();
   let dragging = false;
@@ -78,6 +91,21 @@ export function createPan(
       if (Math.abs(queued[axis]) < 0.05) queued[axis] = 0;
     }
 
+    for (const [axis, speed] of [
+      ['x', 'vx'],
+      ['y', 'vy'],
+      ['z', 'vz'],
+    ] as const) {
+      if (!drift[axis] && !drift[speed]) continue;
+      drift[speed] +=
+        (DRIFT_W * DRIFT_W * drift[axis] - 2 * DRIFT_W * drift[speed]) * dt;
+      const step = drift[speed] * dt;
+      state[axis] += step;
+      drift[axis] -= step;
+      if (Math.abs(drift[axis]) < 0.05 && Math.abs(drift[speed]) < 0.001)
+        drift[axis] = drift[speed] = 0;
+    }
+
     if (!dragging) {
       state.x += v.x * dt;
       state.y += v.y * dt;
@@ -98,6 +126,9 @@ export function createPan(
       queued.x ||
       queued.y ||
       queued.z ||
+      drift.x ||
+      drift.y ||
+      drift.z ||
       v.x ||
       v.y ||
       Math.hypot(state.mx, state.my) > 0.002;
@@ -113,7 +144,29 @@ export function createPan(
     raf = requestAnimationFrame(tick);
   };
 
+  // A hand (or a jump to a card) takes over from a drift at once
+  const stopDrift = () => {
+    drift.x = drift.y = drift.z = drift.vx = drift.vy = drift.vz = 0;
+  };
+
+  const driftBy = (x: number, y: number, layers = 0) => {
+    // Where depth would come to rest, then whole layers on from there
+    const z = snapZ
+      ? (Math.round((state.z + queued.z + drift.z) / snapZ) + layers) * snapZ -
+        state.z -
+        queued.z -
+        drift.z
+      : 0;
+    if (reduced) return panBy(x, y, z);
+    v.x = v.y = 0;
+    drift.x += x;
+    drift.y += y;
+    drift.z += z;
+    wake();
+  };
+
   const panBy = (x: number, y: number, z = 0) => {
+    stopDrift();
     v.x = v.y = 0;
     queued.x += x;
     queued.y += y;
@@ -122,6 +175,7 @@ export function createPan(
   };
 
   const home = () => {
+    stopDrift();
     v.x = v.y = 0;
     queued.x = queued.y = 0;
     state.x = state.y = px = py = 0;
@@ -174,6 +228,7 @@ export function createPan(
     if (!dragging) {
       if (travelled < DRAG_THRESHOLD) return;
       dragging = true;
+      stopDrift();
       suppressClick = true;
       stage.dataset.dragging = 'true';
       stage.setPointerCapture(e.pointerId);
@@ -259,6 +314,7 @@ export function createPan(
     draw: () => void frame(state),
     home,
     panBy,
+    driftBy,
     destroy() {
       cancelAnimationFrame(raf);
       clearTimeout(snapTimer);

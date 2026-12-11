@@ -1,11 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { useOrder, useUntabbableCopies, useViewport } from './hooks';
+import {
+  flash,
+  holds,
+  useOrder,
+  useUntabbableCopies,
+  watchTabbing,
+  useViewport,
+} from './hooks';
 import { arrange, masonry, rearrange, wrap, type Slot } from './masonry';
 import { createPan, type PanState } from './pan';
-import { add, createDealer, fade, type Point } from './shuffle';
+import { add, createDealer, fade, nudge, type Point } from './shuffle';
 import type { ViewProps } from './types';
 
 const GAP = 20;
@@ -23,7 +30,7 @@ function plane({ mx, my }: PanState) {
 }
 
 /* Endless masonry. Also what the other views fall back to */
-export function Drift({ cards, order, reduced }: ViewProps) {
+export function Drift({ cards, order, reduced, nav }: ViewProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const planeRef = useRef<HTMLDivElement>(null);
   const view = useViewport();
@@ -47,7 +54,13 @@ export function Drift({ cards, order, reduced }: ViewProps) {
 
   useUntabbableCopies(planeRef, total);
 
-  useEffect(() => {
+  /*
+   * Layout effect, and every layout change drawn at once: positions depend
+   * on card heights, and a frame painted between a height change and the
+   * new positions shows cards on top of each other (fonts and images
+   * arriving on a slow load grow cards; adding rows reassigns them)
+   */
+  useLayoutEffect(() => {
     const stage = stageRef.current;
     const planeEl = planeRef.current;
     if (!stage || !planeEl || !view || !total) return;
@@ -137,21 +150,43 @@ export function Drift({ cards, order, reduced }: ViewProps) {
             return { el: els[i], from: now[i], to };
           }),
         );
+        // Shuffled, not sent home: drift the camera too (see nudge)
+        if (dealt.current) {
+          const { x, y } = nudge();
+          pan.driftBy(x, y);
+        }
       }
       pan.draw();
       pan.wake();
     };
 
+    // Runs after layout, before paint: placing cards here, not on the next
+    // frame, means a card that just grew is never painted over its neighbor
     const observer = new ResizeObserver(() => {
       measure();
+      pan.draw();
       pan.wake();
     });
     els.forEach((el) => observer.observe(el));
+    // Place everything before this paint, not the next frame: on a re-run
+    // (more rows, a resize) slots already hold other cards at old positions
+    pan.draw();
 
-    // Tabbing to a card brings it to the middle
+    nav.current = {
+      panTo(id) {
+        const i = els.findIndex((el) => holds(el, id));
+        if (i < 0) return;
+        const { x, y } = at(i, pan.state);
+        pan.panBy(-x, -y);
+        flash(els[i]);
+      },
+    };
+
+    // Tabbing to a card brings it to the middle; nothing else does
+    const tabbing = watchTabbing();
     const onFocus = (e: FocusEvent) => {
       const target = e.target as HTMLElement;
-      if (!target.matches(':focus-visible')) return;
+      if (!tabbing.tabbed(e) || !target.matches(':focus-visible')) return;
       const i = els.findIndex((el) => el.contains(target));
       if (i < 0 || target.closest('dialog')) return;
       const { x, y } = at(i, pan.state);
@@ -161,10 +196,12 @@ export function Drift({ cards, order, reduced }: ViewProps) {
 
     return () => {
       redeal.current = null;
+      nav.current = null;
       dealer.stop();
       pan.destroy();
       observer.disconnect();
       planeEl.removeEventListener('focusin', onFocus);
+      tabbing.stop();
     };
   }, [
     view,
@@ -179,6 +216,7 @@ export function Drift({ cards, order, reduced }: ViewProps) {
     reduced,
     dealt,
     redeal,
+    nav,
   ]);
 
   return (

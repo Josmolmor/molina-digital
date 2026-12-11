@@ -3,28 +3,31 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import {
-  getItems,
+  getCachedItems,
   isAnimation,
   normalizeTag,
   type StashItem,
 } from '@/lib/stash';
+import { toCardItem } from '@/lib/stash-media';
 import { parseYouTube } from '@/lib/youtube';
 
 import { BackLink } from './back-link';
+import type { Option } from './canvas/controls';
 import { StashCanvas } from './canvas/stash-canvas';
 import { isView, VIEW_COOKIE, type Card } from './canvas/types';
-import { FilterBar, type FilterOption } from './filter-bar';
+import { daysBetween, isFresh } from './fresh';
 import {
   isMediaType,
   MEDIA_TYPES,
   mediaType,
   type MediaType,
 } from './media-type';
-import { StashCard } from './stash-card';
+import { optimizedUrl } from './image-url';
+import type { Entry } from './timeline/entry';
 
 async function loadItems(): Promise<StashItem[] | null> {
   try {
-    return await getItems();
+    return await getCachedItems();
   } catch (error) {
     console.error('[stash] failed to load items', error);
     return null;
@@ -40,7 +43,7 @@ function countFilters(items: StashItem[], type?: MediaType, tag?: string) {
   const withTag = tag ? items.filter((i) => i.tags?.includes(tag)) : items;
   const types = (Object.keys(MEDIA_TYPES) as MediaType[])
     .filter((value) => usedTypes.has(value))
-    .map((value): FilterOption => ({
+    .map((value): Option => ({
       value,
       label: MEDIA_TYPES[value],
       count: withTag.filter((item) => mediaType(item) === value).length,
@@ -54,7 +57,7 @@ function countFilters(items: StashItem[], type?: MediaType, tag?: string) {
   // Most used first, alphabetical on ties
   const tags = [...totals]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([value]): FilterOption => ({
+    .map(([value]): Option => ({
       value,
       label: `#${value}`,
       count: ofType.filter((item) => item.tags?.includes(value)).length,
@@ -70,7 +73,10 @@ function toFace(item: StashItem): Card['face'] {
       return { text: item.text };
     case 'image':
       return {
-        src: `/api/stash/image/${item.id}`,
+        // GIFs are videos and stay as they are; photos, resized for the texture
+        src: isAnimation(item.mimeType)
+          ? `/api/stash/image/${item.id}`
+          : optimizedUrl(`/api/stash/image/${item.id}`, 640),
         video: isAnimation(item.mimeType),
         aspect: item.width && item.height ? item.width / item.height : 1,
         title: item.note,
@@ -78,12 +84,52 @@ function toFace(item: StashItem): Card['face'] {
     case 'link': {
       const hasImage = item.preview?.image || parseYouTube(item.url);
       return {
-        src: hasImage ? `/api/stash/preview/${item.id}` : undefined,
+        src: hasImage
+          ? optimizedUrl(`/api/stash/preview/${item.id}`, 640)
+          : undefined,
         aspect: 1200 / 630,
         title: item.preview?.title ?? item.url,
       };
     }
   }
+}
+
+const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' });
+const dayLabel = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'Europe/Madrid',
+});
+
+/* The still image behind an item, if any: GIFs are videos, notes have none */
+function stillImage(item: StashItem) {
+  if (item.kind === 'image')
+    return isAnimation(item.mimeType)
+      ? undefined
+      : `/api/stash/image/${item.id}`;
+  if (item.kind === 'link' && (item.preview?.image || parseYouTube(item.url)))
+    return `/api/stash/preview/${item.id}`;
+}
+
+/* What the timeline lists. Sent to the client, so no Telegram fileId */
+function toEntry(item: StashItem, now: number): Entry {
+  const days = daysBetween(item.createdAt, now);
+  const still = stillImage(item);
+  return {
+    id: item.id,
+    createdAt: item.createdAt,
+    day: dayKey.format(item.createdAt),
+    dayLabel:
+      days <= 0
+        ? 'Today'
+        : days === 1
+          ? 'Yesterday'
+          : dayLabel.format(item.createdAt),
+    // The folded day's strip draws these at 20px
+    thumb: still && optimizedUrl(still, 64),
+    fresh: isFresh(item.createdAt, now),
+  };
 }
 
 function Message({ children }: { children: ReactNode }) {
@@ -106,6 +152,8 @@ export default async function Stash({
   const storedView = (await cookies()).get(VIEW_COOKIE)?.value;
 
   const items = await loadItems();
+  // One clock for the whole render: the timeline and the cards agree on "today"
+  const now = Date.now();
   const visible = items?.filter(
     (item) =>
       (!tag || item.tags?.includes(tag)) && (!type || mediaType(item) === type),
@@ -113,18 +161,10 @@ export default async function Stash({
 
   return (
     <>
-      {/* The way home and the tag filter float over the canvas, on a soft scrim */}
+      {/* The way home, on a soft scrim. The filters float on its row too:
+          they're the canvas's sentence (canvas/controls.tsx) */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center gap-8 stash-scrim px-6 pt-4 pb-28 *:pointer-events-auto">
         <BackLink />
-        {items && items.length > 0 && (
-          <div className="min-w-0">
-            <FilterBar
-              {...countFilters(items, type, tag)}
-              active={{ type, tag }}
-              total={items.length}
-            />
-          </div>
-        )}
       </header>
 
       {!items || !visible ? (
@@ -147,23 +187,44 @@ export default async function Stash({
         <>
           {/* Cards are rendered here, on the server: they reach Redis code */}
           <StashCanvas
-            cards={visible.map((item) => ({
-              id: item.id,
+            items={visible.map((item) => ({
+              item: toCardItem(item),
               face: toFace(item),
-              node: <StashCard item={item} activeTag={tag} />,
             }))}
+            entries={visible.map((item) => toEntry(item, now))}
+            filters={{
+              ...countFilters(items, type, tag),
+              total: items.length,
+              shown: visible.length,
+              active: { type, tag },
+            }}
             filter={`${type ?? ''}/${tag ?? ''}`}
             initialView={isView(storedView) ? storedView : 'drift'}
           />
           {/* The canvas lays itself out in the browser; without JS, a plain wall */}
+          {/* The canvas lays itself out in the browser. Without JS, the same
+              items as a plain list: light, since the cards come from data */}
           <noscript>
-            <div className="columns-1 gap-4 px-8 pt-24 pb-6 sm:columns-2 lg:columns-4">
+            <ul className="mx-auto flex max-w-xl flex-col gap-3 px-6 pt-24 pb-12 text-sm">
               {visible.map((item) => (
-                <div key={item.id} className="mb-4 break-inside-avoid">
-                  <StashCard item={item} activeTag={tag} />
-                </div>
+                <li key={item.id} className="flex flex-col gap-0.5">
+                  {item.kind === 'link' ? (
+                    <a href={item.url} className="underline underline-offset-2">
+                      {item.preview?.title ?? item.url}
+                    </a>
+                  ) : item.kind === 'image' ? (
+                    <a
+                      href={`/api/stash/image/${item.id}`}
+                      className="underline underline-offset-2"
+                    >
+                      {item.note || 'Image'}
+                    </a>
+                  ) : (
+                    <span className="whitespace-pre-wrap">{item.text}</span>
+                  )}
+                </li>
               ))}
-            </div>
+            </ul>
           </noscript>
         </>
       )}

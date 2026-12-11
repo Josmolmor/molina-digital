@@ -34,15 +34,17 @@ const WorkPage = () => {
                   <>
                     <Separator className="my-3 w-6" />
                     <div className="flex flex-wrap items-center">
-                      <span>Currently working on the</span>
+                      <span>
+                        prev. Workflow, Web, Plugins, Creator; currently
+                      </span>
                       <a
-                        href="https://creator.lottiefiles.com?utm_source=molina.digital&utm_medium=referral"
+                        href="https://lottie.ai/?utm_source=molina.digital&utm_medium=referral"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="group inline-flex items-center gap-0.5 relative z-10 text-primary font-medium shrink-0 ml-1 mr-px"
                       >
-                        <span className="rounded absolute bottom-0 left-0 h-0.5 w-14 origin-bottom-right scale-x-0 bg-primary transition-transform ease-out-quad group-hover:origin-bottom-left group-hover:scale-x-100" />
-                        Creator
+                        <span className="rounded absolute bottom-0 left-0 h-0.5 w-[calc(100%-1.9375rem)] origin-bottom-right scale-x-0 bg-primary transition-transform ease-out-quad group-hover:origin-bottom-left group-hover:scale-x-100" />
+                        Lottie AI
                         <svg
                           xmlns="http://www.w3.org/2000/svg"
                           width="24"
@@ -64,7 +66,8 @@ const WorkPage = () => {
                           <circle cx="5" cy="19" r="2" />
                         </svg>
                       </a>
-                      <span>app</span>
+                      {/* Hugs the icon: cancels the room it keeps on its right */}
+                      <span className="-ml-1">.</span>
                     </div>
                   </>
                 )}

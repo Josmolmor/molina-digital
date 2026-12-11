@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 export const VIEWS = ['drift', 'deep', 'lens'] as const;
 export type View = (typeof VIEWS)[number];
@@ -24,4 +24,13 @@ export type Card = {
 /* Indexes into the cards; null is as they come, newest first */
 export type Order = number[] | null;
 
-export type ViewProps = { cards: Card[]; order: Order; reduced: boolean };
+/* What a view lets the page do to it: bring a card to the middle */
+export type Nav = { panTo: (id: number) => void };
+
+export type ViewProps = {
+  cards: Card[];
+  order: Order;
+  reduced: boolean;
+  /* The view fills it in once it can pan */
+  nav: RefObject<Nav | null>;
+};

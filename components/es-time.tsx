@@ -102,7 +102,10 @@ export default function EsTime({ className }: { className?: string }) {
             color: 'bg-amber-500',
             label: 'Evening in Seville, slower to reply',
           }
-        : { color: 'bg-red-500', label: 'Night in Seville, probably asleep' };
+        : {
+            color: 'bg-red-500',
+            label: 'Night in Seville. Chilling. Not around.',
+          };
 
   useEffect(() => {
     setIsMounted(true);

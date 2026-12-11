@@ -3,10 +3,17 @@
 import { useEffect, useMemo, useRef } from 'react';
 
 import { Drift } from './drift';
-import { useOrder, useUntabbableCopies, useViewport } from './hooks';
+import {
+  flash,
+  holds,
+  useOrder,
+  useUntabbableCopies,
+  watchTabbing,
+  useViewport,
+} from './hooks';
 import { arrange, hash, keepInView, rearrange, wrap } from './masonry';
 import { createPan, type PanState } from './pan';
-import { add, createDealer, type Move } from './shuffle';
+import { add, createDealer, nudge, type Move } from './shuffle';
 import type { Card, Order, ViewProps } from './types';
 
 const LAYERS = 4;
@@ -28,12 +35,20 @@ function depth(layer: number, z: number) {
   return FAR + (((travelled % RANGE) + RANGE) % RANGE);
 }
 
-export function Deep({ cards, order, reduced }: ViewProps) {
-  if (reduced) return <Drift cards={cards} order={order} reduced />;
-  return <Field cards={cards} order={order} />;
+export function Deep({ cards, order, reduced, nav }: ViewProps) {
+  if (reduced) return <Drift cards={cards} order={order} reduced nav={nav} />;
+  return <Field cards={cards} order={order} nav={nav} />;
 }
 
-function Field({ cards, order }: { cards: Card[]; order: Order }) {
+function Field({
+  cards,
+  order,
+  nav,
+}: {
+  cards: Card[];
+  order: Order;
+  nav: ViewProps['nav'];
+}) {
   const stageRef = useRef<HTMLDivElement>(null);
   const view = useViewport();
   const { dealt, redeal } = useOrder(order);
@@ -218,13 +233,24 @@ function Field({ cards, order }: { cards: Card[]; order: Order }) {
         }
       });
       dealer.deal(moves);
+      // Shuffled, not sent home: drift the camera too (see nudge)
+      if (dealt.current) {
+        const { x, y } = nudge();
+        // Deep may also fly through the stack: up to three layers either way,
+        // or stay at this depth (-3 to 3, all as likely)
+        const layers = Math.floor(Math.random() * 7) - 3;
+        pan.driftBy(x, y, layers);
+      }
       pan.draw();
       pan.wake();
     };
 
     // Tabbing to a card flies to it
+    // Only Tab: focus handed back by a lightbox must not move the field
+    const tabbing = watchTabbing();
     const onFocus = (e: FocusEvent) => {
       const target = e.target as HTMLElement;
+      if (!tabbing.tabbed(e)) return;
       if (!target.matches(':focus-visible') || target.closest('dialog')) return;
       slots.forEach((list, l) => {
         const slot = list.find((s) => s.el.contains(target));
@@ -239,14 +265,33 @@ function Field({ cards, order }: { cards: Card[]; order: Order }) {
     };
     stage.addEventListener('focusin', onFocus);
 
+    nav.current = {
+      panTo(id) {
+        for (const [l, list] of slots.entries()) {
+          const slot = list.find((s) => holds(s.el, id));
+          if (!slot) continue;
+          const s = pan.state;
+          pan.panBy(
+            -wrap(slot.x + s.x, W),
+            -wrap(slot.y + s.y, H),
+            -depth(l, s.z),
+          );
+          flash(slot.el);
+          return;
+        }
+      },
+    };
+
     return () => {
       redeal.current = null;
+      nav.current = null;
       dealer.stop();
       pan.destroy();
       observer.disconnect();
       stage.removeEventListener('focusin', onFocus);
+      tabbing.stop();
     };
-  }, [view, field, perLayer, cols, rows, dealt, redeal]);
+  }, [view, field, perLayer, cols, rows, dealt, redeal, nav]);
 
   return (
     <div
