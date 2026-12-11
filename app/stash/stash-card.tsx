@@ -393,7 +393,7 @@ function Card({ item, activeTag }: { item: CardItem; activeTag?: string }) {
             {/* Fixed dark pill: it sits on arbitrary photos, so it can't follow the theme */}
             <DateTime
               item={item}
-              className="absolute right-3 bottom-3 rounded-full bg-black/50 px-2 py-1 text-white backdrop-blur-sm saturate-120"
+              className="absolute right-3 bottom-3 rounded-full bg-black/50 px-2 py-1 text-white backdrop-blur-sm saturate-120 text-xs"
             />
           </div>
           {item.note && (
