@@ -568,6 +568,17 @@ canvas {
   }
 }
 
+/* The Lottie AI leaf (work.tsx), on hover: a sway from its stem, like a leaf in a breeze */
+@keyframes leaf-sway {
+  30% {
+    rotate: -14deg;
+    scale: 1.1;
+  }
+  65% {
+    rotate: 7deg;
+  }
+}
+
 @keyframes cursor-click {
   0% {
     transform: rotate(0deg) scale(1);
