@@ -4,9 +4,11 @@ import {
   Mesh,
   Plane,
   Program,
+  RenderTarget,
   Renderer,
   Texture,
   Transform,
+  Triangle,
   type OGLRenderingContext,
 } from 'ogl';
 import { useEffect, useRef, useState } from 'react';
@@ -32,6 +34,9 @@ const TEX_SCALE = 2;
 const PAD = 16;
 const REST_BEND = 0.22;
 const MAX_BEND = 0.4;
+/* Chromatic aberration: a quarter of this, in uv, is the split at the corners (about 2px at rest, 10px flying) */
+const REST_CA = 0.006;
+const MAX_CA = 0.03;
 
 const vertex = /* glsl */ `#version 300 es
 in vec3 position;
@@ -42,7 +47,6 @@ uniform vec2 uSize;
 uniform float uBend;
 uniform float uLimit;
 out vec2 vUv;
-out float vEdge;
 void main() {
   vUv = uv;
   vec2 p = uPos + position.xy * uSize;
@@ -50,7 +54,6 @@ void main() {
   float c = min(r, uLimit);
   // Magnified in the middle, squeezed at the rim; corners stay put
   p *= 1.0 + uBend - uBend * c * c;
-  vEdge = r;
   gl_Position = vec4(p / (uView * 0.5), 0.0, 1.0);
 }`;
 
@@ -58,21 +61,41 @@ const fragment = /* glsl */ `#version 300 es
 precision highp float;
 uniform sampler2D tMap;
 uniform vec2 uSize;
-uniform vec2 uShift;
 in vec2 vUv;
-in float vEdge;
 out vec4 color;
 void main() {
   vec2 q = abs(vUv - 0.5) * uSize - uSize * 0.5 + 16.0;
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 16.0;
   float alpha = 1.0 - smoothstep(-0.75, 0.75, d);
-  vec2 shift = uShift * vEdge;
-  vec3 rgb = vec3(
-    texture(tMap, vUv + shift).r,
-    texture(tMap, vUv).g,
-    texture(tMap, vUv - shift).b
-  );
-  color = vec4(rgb * alpha, alpha);
+  color = vec4(texture(tMap, vUv).rgb * alpha, alpha);
+}`;
+
+const postVertex = /* glsl */ `#version 300 es
+in vec2 position;
+in vec2 uv;
+out vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position, 0.0, 1.0);
+}`;
+
+/* Splits the wall's colors radially, like glass: none in the middle, most at the corners */
+const postFragment = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D tMap;
+uniform vec2 uAspect;
+uniform float uAmount;
+in vec2 vUv;
+out vec4 color;
+void main() {
+  vec2 d = vUv - 0.5;
+  vec2 a = d * uAspect;
+  vec2 off = d * dot(a, a) * 2.0 * uAmount;
+  vec4 r = texture(tMap, vUv + off);
+  vec4 g = texture(tMap, vUv);
+  vec4 b = texture(tMap, vUv - off);
+  // Premultiplied: each channel keeps its own coverage
+  color = vec4(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));
 }`;
 
 function wrapText(
@@ -278,7 +301,6 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
       uView: { value: [view.w, view.h] },
       uBend: { value: 0 },
       uLimit: { value: 1 },
-      uShift: { value: [0, 0] },
     };
     const tiles = index.map((item, i) => {
       const uPos = { value: [0, 0] };
@@ -308,6 +330,33 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
         flight: null as Flight | null,
         offset: null as Point | null,
       };
+    });
+
+    // The wall is drawn offscreen, then split into the canvas
+    const target = new RenderTarget(gl, {
+      width: gl.canvas.width,
+      height: gl.canvas.height,
+      depth: false,
+    });
+    const diagonal = Math.hypot(view.w, view.h);
+    const amount = { value: REST_CA };
+    const postProgram = new Program(gl, {
+      vertex: postVertex,
+      fragment: postFragment,
+      uniforms: {
+        tMap: { value: target.texture },
+        // Normalised so the corners sit at r² = 0.25 whatever the shape
+        uAspect: { value: [view.w / diagonal, view.h / diagonal] },
+        uAmount: amount,
+      },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    postProgram.setBlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const post = new Mesh(gl, {
+      geometry: new Triangle(gl),
+      program: postProgram,
     });
 
     /* Seats every tile for the current order; returns them in slot order */
@@ -341,9 +390,7 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
         shared.uLimit.value = bend
           ? 0.95 * Math.sqrt((1 + bend) / (3 * bend))
           : 1;
-        shared.uShift.value = reduced
-          ? [0, 0]
-          : [Math.tanh(s.mx / 3) * 0.012, -Math.tanh(s.my / 3) * 0.012];
+        amount.value = reduced ? REST_CA : REST_CA + (MAX_CA - REST_CA) * speed;
         const elapsed = performance.now() - dealtAt;
         let flying = false;
         for (const tile of tiles) {
@@ -361,7 +408,8 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
             Math.abs(y) < (view.h * spread) / 2 + tile.slot.h / 2;
           tile.uPos.value = [x, -y]; // GL's y points up
         }
-        renderer.render({ scene });
+        renderer.render({ scene, target });
+        renderer.render({ scene: post });
         return flying;
       },
     });
@@ -458,6 +506,8 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
       stage.removeEventListener('click', onClick);
       canvas.removeEventListener('pointermove', onHover);
       canvas.remove();
+      gl.deleteFramebuffer(target.buffer);
+      gl.deleteTexture(target.texture.texture);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
   }, [view, cards, reduced, dealt, redeal, nav]);
