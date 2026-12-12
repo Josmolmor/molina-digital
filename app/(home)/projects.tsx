@@ -35,6 +35,14 @@ const projects: Project[] = [
     preview: `${PREVIEWS}/stash.webp`,
   },
   {
+    title: 'holdit',
+    description:
+      'Press-and-hold for any button, link or control, with feedback that adapts to each.',
+    href: 'https://holdit.molina.digital',
+    preview: `${PREVIEWS}/holdit.webp`,
+    repo: 'Josmolmor/holdit',
+  },
+  {
     title: 'Glyph grid',
     description: 'Draw a shape and turn it into a glyph-mosaic poster.',
     href: '/glyph-grid',
