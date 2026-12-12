@@ -35,11 +35,11 @@ const projects: Project[] = [
     preview: `${PREVIEWS}/stash.webp`,
   },
   {
-    title: 'holdit',
+    title: 'holdin',
     description:
       'Press-and-hold for any button, link or control, with feedback that adapts to each.',
-    href: 'https://holdit.molina.digital',
-    preview: `${PREVIEWS}/holdit.webp`,
+    href: 'https://holdin.molina.digital',
+    preview: `${PREVIEWS}/holdin.webp`,
   },
   {
     title: 'Glyph grid',
