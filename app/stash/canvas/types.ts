@@ -24,8 +24,8 @@ export type Card = {
 /* Indexes into the cards; null is as they come, newest first */
 export type Order = number[] | null;
 
-/* What a view lets the page do to it: bring a card to the middle */
-export type Nav = { panTo: (id: number) => void };
+/* What a view lets the page do to it: bring a card to the middle, or go back to the start */
+export type Nav = { panTo: (id: number) => void; home: () => void };
 
 export type ViewProps = {
   cards: Card[];
@@ -33,4 +33,6 @@ export type ViewProps = {
   reduced: boolean;
   /* The view fills it in once it can pan */
   nav: RefObject<Nav | null>;
+  /* Told when the camera moves far from the start, and when it comes back */
+  onAway: (away: boolean) => void;
 };

@@ -74,6 +74,8 @@ export function Few({
       });
       flash(el);
     },
+    // Nothing pans here, so never away from the start
+    home() {},
   }));
 
   return (

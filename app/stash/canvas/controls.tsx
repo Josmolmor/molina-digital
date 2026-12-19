@@ -58,6 +58,9 @@ export type ControlsApi = {
   setView: (view: View) => void;
   shuffled: boolean;
   shuffle: () => void;
+  /* Panned far from the start */
+  away: boolean;
+  /* Everything back to the default: no filters, newest first, the camera home */
   reset: () => void;
   openTimeline: () => void;
   /* Few results, laid out flat: the views have nothing to project */
@@ -401,8 +404,12 @@ export function StashControls({
     </>
   );
   const tagLabel = active.tag ? `#${active.tag}` : 'anything';
-  // Anything off the default: a type, a tag, or a shuffle
-  const changed = Boolean(active.type || active.tag || api.shuffled);
+  // Anything off the default: a type, a tag, a shuffle, or far from the start
+  const filtered = Boolean(active.type || active.tag);
+  const changed = filtered || api.shuffled || api.away;
+  // Only far from the start: Reset just takes you back, nothing else changes
+  const resetHint =
+    filtered || api.shuffled ? 'Everything, newest first' : 'Back to the start';
   const orderLabel = api.shuffled ? 'shuffled' : 'newest first';
 
   return (
@@ -466,16 +473,17 @@ export function StashControls({
                   transition={grow}
                   className="inline-flex h-[1lh] items-center overflow-clip align-top [overflow-clip-margin:4px]"
                 >
-                  <Tip label="Reset" hint="Everything, newest first">
+                  <Tip label="Reset" hint={resetHint}>
                     <motion.a
                       {...SLIDE}
                       href={href({})}
                       onClick={(e) => {
                         e.preventDefault();
                         api.reset();
-                        router.push(href({}));
+                        // The same URL would only refetch the page
+                        if (filtered) router.push(href({}));
                       }}
-                      aria-label="Reset: everything, newest first"
+                      aria-label={`Reset: ${resetHint.toLowerCase()}`}
                       className={cn(
                         PRESS,
                         IDLE,
@@ -536,7 +544,9 @@ export function StashControls({
                 <motion.div key="reset" {...SLIDE} className="shrink-0">
                   <Link
                     href={href({})}
-                    onClick={() => {
+                    onClick={(e) => {
+                      // Only far from the start: no page change, just home
+                      if (!filtered) e.preventDefault();
                       api.reset();
                       close();
                     }}

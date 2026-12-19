@@ -72,6 +72,8 @@ export function StashCanvas({
   const reduced = useReducedMotion();
   const nav = useRef<Nav>(null);
   const [timeline, setTimeline] = useState(false);
+  /* Panned (or flown) far from the start: Reset then also brings it home */
+  const [away, setAway] = useState(false);
   // The timeline shows the very same cards
   const nodes = useMemo(
     () => new Map(cards.map((card) => [card.id, card.node])),
@@ -110,7 +112,13 @@ export function StashCanvas({
         {few === null ? null : few ? (
           <Few cards={cards} order={order} nav={nav} />
         ) : (
-          <Component cards={cards} order={order} reduced={reduced} nav={nav} />
+          <Component
+            cards={cards}
+            order={order}
+            reduced={reduced}
+            nav={nav}
+            onAway={setAway}
+          />
         )}
       </main>
 
@@ -122,7 +130,11 @@ export function StashCanvas({
           shuffled,
           shuffle: () =>
             setMix({ filter, ids: shuffle(cards.map((card) => card.id)) }),
-          reset: () => setMix(null),
+          away,
+          reset: () => {
+            setMix(null);
+            nav.current?.home();
+          },
           openTimeline: () => setTimeline(true),
           few: Boolean(few),
         }}

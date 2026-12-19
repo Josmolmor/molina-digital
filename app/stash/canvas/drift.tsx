@@ -30,7 +30,7 @@ function plane({ mx, my }: PanState) {
 }
 
 /* Endless masonry. Also what the other views fall back to */
-export function Drift({ cards, order, reduced, nav }: ViewProps) {
+export function Drift({ cards, order, reduced, nav, onAway }: ViewProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const planeRef = useRef<HTMLDivElement>(null);
   const view = useViewport();
@@ -104,6 +104,7 @@ export function Drift({ cards, order, reduced, nav }: ViewProps) {
 
     const pan = createPan(stage, {
       reduced,
+      onAway,
       frame(s) {
         if (!reduced) planeEl.style.transform = plane(s);
         els.forEach((el, i) => {
@@ -180,6 +181,7 @@ export function Drift({ cards, order, reduced, nav }: ViewProps) {
         pan.panBy(-x, -y);
         flash(els[i]);
       },
+      home: pan.returnHome,
     };
 
     // Tabbing to a card brings it to the middle; nothing else does
@@ -217,6 +219,7 @@ export function Drift({ cards, order, reduced, nav }: ViewProps) {
     dealt,
     redeal,
     nav,
+    onAway,
   ]);
 
   return (

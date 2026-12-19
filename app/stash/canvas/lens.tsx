@@ -217,7 +217,7 @@ function paint(card: Card, width: number) {
   return { canvas, height, load };
 }
 
-export function Lens({ cards, order, reduced, nav }: ViewProps) {
+export function Lens({ cards, order, reduced, nav, onAway }: ViewProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const view = useViewport();
@@ -382,6 +382,7 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
 
     const pan = createPan(stage, {
       reduced,
+      onAway,
       frame(s) {
         const speed = Math.tanh(Math.hypot(s.mx, s.my) / 2.5);
         const bend = reduced ? 0 : REST_BEND + (MAX_BEND - REST_BEND) * speed;
@@ -496,6 +497,7 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
         }
         if (best) pan.panBy(-best.x, -best.y);
       },
+      home: pan.returnHome,
     };
 
     return () => {
@@ -510,10 +512,18 @@ export function Lens({ cards, order, reduced, nav }: ViewProps) {
       gl.deleteTexture(target.texture.texture);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, [view, cards, reduced, dealt, redeal, nav]);
+  }, [view, cards, reduced, dealt, redeal, nav, onAway]);
 
   if (failed)
-    return <Drift cards={cards} order={order} reduced={reduced} nav={nav} />;
+    return (
+      <Drift
+        cards={cards}
+        order={order}
+        reduced={reduced}
+        nav={nav}
+        onAway={onAway}
+      />
+    );
 
   return (
     <div ref={stageRef} className="stash-stage">

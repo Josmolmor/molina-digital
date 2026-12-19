@@ -35,19 +35,24 @@ function depth(layer: number, z: number) {
   return FAR + (((travelled % RANGE) + RANGE) % RANGE);
 }
 
-export function Deep({ cards, order, reduced, nav }: ViewProps) {
-  if (reduced) return <Drift cards={cards} order={order} reduced nav={nav} />;
-  return <Field cards={cards} order={order} nav={nav} />;
+export function Deep({ cards, order, reduced, nav, onAway }: ViewProps) {
+  if (reduced)
+    return (
+      <Drift cards={cards} order={order} reduced nav={nav} onAway={onAway} />
+    );
+  return <Field cards={cards} order={order} nav={nav} onAway={onAway} />;
 }
 
 function Field({
   cards,
   order,
   nav,
+  onAway,
 }: {
   cards: Card[];
   order: Order;
   nav: ViewProps['nav'];
+  onAway: ViewProps['onAway'];
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const view = useViewport();
@@ -156,6 +161,7 @@ function Field({
       reduced: false,
       fly: true,
       snapZ: GAP_Z,
+      onAway,
       frame(s: PanState) {
         layers.forEach((layer, l) => {
           const z = depth(l, s.z);
@@ -280,6 +286,7 @@ function Field({
           return;
         }
       },
+      home: pan.returnHome,
     };
 
     return () => {
@@ -291,7 +298,7 @@ function Field({
       stage.removeEventListener('focusin', onFocus);
       tabbing.stop();
     };
-  }, [view, field, perLayer, cols, rows, dealt, redeal, nav]);
+  }, [view, field, perLayer, cols, rows, dealt, redeal, nav, onAway]);
 
   return (
     <div

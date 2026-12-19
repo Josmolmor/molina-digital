@@ -18,6 +18,12 @@ export type Pan = {
   draw: () => void;
   /* Jumps back to the middle; flies back in z */
   home: () => void;
+  /*
+   * Back to where it started, as if it had never moved: a drift from up to
+   * a few screens away, a quick fade from further (a glide across dozens of
+   * screens is just a smear), a jump without motion
+   */
+  returnHome: () => void;
   panBy: (x: number, y: number, z?: number) => void;
   /*
    * A long, eased glide the canvas makes on its own (a shuffle's drift).
@@ -39,6 +45,16 @@ const KEY_STEP = 260;
  */
 const DRIFT_MS = 1100;
 const DRIFT_W = 6 / DRIFT_MS; // ~settled by DRIFT_MS
+/*
+ * Away from the start: past a screen on either axis, or a layer and a half
+ * deep. Back within a quarter screen (and a layer) before it counts as home
+ * again, so hovering around the line doesn't flicker whatever reads it
+ */
+const AWAY_SCREENS = 1;
+const HOME_SCREENS = 0.25;
+const AWAY_LAYERS = 1.5;
+/* Further than this, going home fades instead of drifting */
+const DRIFT_HOME_SCREENS = 3;
 
 const KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, 1],
@@ -54,6 +70,7 @@ export function createPan(
     reduced,
     fly = false,
     snapZ = 0,
+    onAway,
   }: {
     /* Return true to keep the loop going while nothing pans */
     frame: (state: PanState) => boolean | void;
@@ -62,6 +79,8 @@ export function createPan(
     fly?: boolean;
     /* Once flying stops, settle on a multiple of this */
     snapZ?: number;
+    /* Told when it moves far from the start, and when it comes back */
+    onAway?: (away: boolean) => void;
   },
 ): Pan {
   const state: PanState = { x: 0, y: 0, z: 0, mx: 0, my: 0 };
@@ -138,8 +157,25 @@ export function createPan(
       Math.hypot(state.mx, state.my) > 0.002;
     if (!moving) state.mx = state.my = 0;
 
+    checkAway();
+
     const busy = frame(state);
     raf = moving || busy ? requestAnimationFrame(tick) : 0;
+  };
+
+  let away = false;
+  const checkAway = () => {
+    if (!onAway) return;
+    const w = stage.clientWidth || 1;
+    const h = stage.clientHeight || 1;
+    const screens = Math.max(Math.abs(state.x) / w, Math.abs(state.y) / h);
+    const layers = snapZ ? Math.abs(state.z) / snapZ : 0;
+    const next = away
+      ? screens > HOME_SCREENS || layers > 1
+      : screens > AWAY_SCREENS || layers > AWAY_LAYERS;
+    if (next === away) return;
+    away = next;
+    onAway(away);
   };
 
   const wake = () => {
@@ -184,6 +220,33 @@ export function createPan(
     queued.x = queued.y = 0;
     state.x = state.y = px = py = 0;
     queued.z = snapZ ? -state.z : 0;
+    wake();
+  };
+
+  const returnHome = () => {
+    const w = stage.clientWidth || 1;
+    const h = stage.clientHeight || 1;
+    const far =
+      Math.max(Math.abs(state.x) / w, Math.abs(state.y) / h) >
+      DRIFT_HOME_SCREENS;
+    if (reduced || far) {
+      home();
+      // Depth too: a fade has no flight to show
+      state.z += queued.z;
+      queued.z = 0;
+      if (!reduced)
+        stage.animate(
+          { opacity: [0, 1] },
+          { duration: 200, easing: 'ease-out' },
+        );
+      return;
+    }
+    stopDrift();
+    v.x = v.y = 0;
+    queued.x = queued.y = queued.z = 0;
+    drift.x = -state.x;
+    drift.y = -state.y;
+    drift.z = snapZ ? -state.z : 0;
     wake();
   };
 
@@ -349,10 +412,13 @@ export function createPan(
     wake,
     draw: () => void frame(state),
     home,
+    returnHome,
     panBy,
     driftBy,
     destroy() {
       cancelAnimationFrame(raf);
+      // A new view starts at home: whatever showed "away" can stand down
+      if (away) onAway?.(false);
       clearTimeout(snapTimer);
       stage.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
