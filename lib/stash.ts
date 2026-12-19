@@ -149,6 +149,22 @@ const MAX_HTML_BYTES = 1536 * 1024;
 const USER_AGENT =
   'Mozilla/5.0 (compatible; StashBot/1.0; +https://molina.digital/stash)';
 
+/*
+ * X serves an empty shell, no meta tags at all, to any crawler it doesn't
+ * know, ours included even when tagged "like TwitterBot". Its own card
+ * crawler gets the full set: post text, and the card or media image.
+ */
+const X_USER_AGENT = 'Twitterbot/1.0';
+
+function userAgentFor(url: string) {
+  try {
+    const { hostname } = new URL(url);
+    return /(^|\.)(x|twitter)\.com$/.test(hostname) ? X_USER_AGENT : USER_AGENT;
+  } catch {
+    return USER_AGENT;
+  }
+}
+
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -266,7 +282,7 @@ export async function fetchLinkPreview(
 
   try {
     const response = await fetch(url, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
+      headers: { 'User-Agent': userAgentFor(url), Accept: 'text/html' },
       redirect: 'follow',
       signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
     });
