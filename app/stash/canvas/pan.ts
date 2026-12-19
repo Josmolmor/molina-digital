@@ -68,7 +68,11 @@ export function createPan(
   const queued = { x: 0, y: 0, z: 0 }; // distance still to glide
   const drift = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }; // still to drift, and its speed
   const v = { x: 0, y: 0 }; // inertia, px/ms
-  const pointers = new Map<number, { x: number; y: number }>();
+  /* sx, sy: where it went down, kept while it might still be a swipe (see swipeOwner) */
+  const pointers = new Map<
+    number,
+    { x: number; y: number; sx?: number; sy?: number }
+  >();
   let dragging = false;
   let travelled = 0;
   let suppressClick = false;
@@ -197,6 +201,14 @@ export function createPan(
     !!document.querySelector('dialog[open]') ||
     !!(target as Element | null)?.closest?.('dialog');
 
+  /*
+   * Elements marked data-swipe-x (a card's photo carousel) take sideways
+   * gestures for themselves: a drag that starts on one and leaves sideways,
+   * and a mostly-sideways wheel. Anything else still pans
+   */
+  const swipeOwner = (target: EventTarget | null) =>
+    !!(target as Element | null)?.closest?.('[data-swipe-x]');
+
   const spread = () => {
     const [a, b] = [...pointers.values()];
     return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
@@ -208,7 +220,12 @@ export function createPan(
       travelled = 0;
       suppressClick = false;
     }
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointers.set(
+      e.pointerId,
+      swipeOwner(e.target)
+        ? { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }
+        : { x: e.clientX, y: e.clientY },
+    );
     pinch = spread();
     v.x = v.y = 0;
     queued.x = queued.y = queued.z = 0;
@@ -227,6 +244,15 @@ export function createPan(
 
     if (!dragging) {
       if (travelled < DRAG_THRESHOLD) return;
+      // Left sideways from a carousel: the carousel's swipe, not a pan
+      if (p.sx !== undefined && pointers.size === 1) {
+        if (Math.abs(e.clientX - p.sx) > Math.abs(e.clientY - p.sy!)) {
+          pointers.delete(e.pointerId);
+          travelled = 0;
+          return;
+        }
+        delete p.sx;
+      }
       dragging = true;
       stopDrift();
       suppressClick = true;
@@ -275,6 +301,8 @@ export function createPan(
   const onWheel = (e: WheelEvent) => {
     if (blocked(e.target)) return;
     if (e.ctrlKey && !fly) return; // leave browser zoom alone
+    // Sideways over a carousel: its own native scroll
+    if (swipeOwner(e.target) && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : 1;
     let dx = e.deltaX * unit;
@@ -287,7 +315,15 @@ export function createPan(
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || blocked(e.target)) return;
+    // defaultPrevented: something inside took the key (a card's carousel)
+    if (
+      e.defaultPrevented ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.altKey ||
+      blocked(e.target)
+    )
+      return;
     const dir = KEYS[e.key];
     if (dir) panBy(dir[0] * KEY_STEP, dir[1] * KEY_STEP);
     else if (fly && e.key === 'PageDown') panBy(0, 0, snapZ);

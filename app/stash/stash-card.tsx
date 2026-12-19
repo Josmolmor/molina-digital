@@ -14,6 +14,7 @@ import { daysBetween, FRESH_DAYS, FreshDot, isFresh } from './fresh';
 import { parseYouTube, youTubeWatchUrl } from '@/lib/youtube';
 
 import { LightboxImage } from './lightbox-image';
+import { MediaCarousel } from './media-carousel';
 import { PreviewImage } from './preview-image';
 import { YouTubePlayer } from './youtube-player';
 
@@ -344,12 +345,21 @@ function Card({ item, activeTag }: { item: CardItem; activeTag?: string }) {
        */
       return (
         <article className={cn(CARD, 'group relative')}>
-          {preview?.image && (
-            <PreviewImage
-              src={`/api/stash/preview/${item.id}`}
+          {preview?.media && preview.media.length > 1 ? (
+            // Above the stretched link: swiping and its buttons can't open the post
+            <MediaCarousel
+              itemId={item.id}
+              media={preview.media}
               overlay={<Tags tags={item.tags} active={activeTag} overlay />}
-              placeholder={hostname(item.url)}
             />
+          ) : (
+            preview?.image && (
+              <PreviewImage
+                src={`/api/stash/preview/${item.id}`}
+                overlay={<Tags tags={item.tags} active={activeTag} overlay />}
+                placeholder={hostname(item.url)}
+              />
+            )
           )}
           <div className="flex flex-col gap-3 p-4.5">
             {!preview?.image && <Tags tags={item.tags} active={activeTag} />}

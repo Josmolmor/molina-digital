@@ -9,11 +9,16 @@ import { parseYouTube, youTubeWatchUrl } from '@/lib/youtube';
  * client component.
  */
 
+/* One photo of a post with several: the card shows them as a carousel */
+export type PreviewMedia = { url: string; width: number; height: number };
+
 export type LinkPreview = {
   title?: string;
   description?: string;
   image?: string;
   siteName?: string;
+  /* Only when there's more than one; served through /api/stash/preview/{id}/{n} */
+  media?: PreviewMedia[];
 };
 
 type StashBase = {
@@ -148,7 +153,6 @@ const PREVIEW_TIMEOUT_MS = 5000;
 const MAX_HTML_BYTES = 1536 * 1024;
 const USER_AGENT =
   'Mozilla/5.0 (compatible; StashBot/1.0; +https://molina.digital/stash)';
-
 /*
  * X serves an empty shell, no meta tags at all, to any crawler it doesn't
  * know, ours included even when tagged "like TwitterBot". Its own card
@@ -273,6 +277,40 @@ async function fetchYouTubePreview(
   }
 }
 
+/*
+ * A post's photos, one by one. X's meta tags only carry one image, a
+ * mosaic of up to four ("+6" for the rest), and its own embed endpoints
+ * refuse servers, so this asks FxTwitter's public API. Only for posts with
+ * two or more photos; anything else, or any failure, is undefined.
+ */
+async function fetchXPhotos(url: string): Promise<PreviewMedia[] | undefined> {
+  try {
+    const { hostname, pathname } = new URL(url);
+    const id = pathname.match(/\/status\/(\d+)/)?.[1];
+    if (!id || !/(^|\.)(x|twitter)\.com$/.test(hostname)) return undefined;
+
+    const response = await fetch(`https://api.fxtwitter.com/status/${id}`, {
+      headers: { 'User-Agent': USER_AGENT },
+      signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
+    });
+    if (!response.ok) return undefined;
+    const data = (await response.json()) as {
+      tweet?: { media?: { photos?: Partial<PreviewMedia>[] } };
+    };
+
+    const photos = (data.tweet?.media?.photos ?? []).flatMap(
+      ({ url, width, height }) =>
+        url?.startsWith('https://pbs.twimg.com/') && width && height
+          ? // orig can run past the proxy's size cap; large is 2048px at most
+            [{ url: url.replace(/name=orig\b/, 'name=large'), width, height }]
+          : [],
+    );
+    return photos.length > 1 ? photos : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function fetchLinkPreview(
   url: string,
 ): Promise<LinkPreview | undefined> {
@@ -304,6 +342,9 @@ export async function fetchLinkPreview(
       ),
       siteName: pick('og:site_name', 'application-name'),
     };
+
+    const media = await fetchXPhotos(url);
+    if (media) preview.media = media;
 
     return Object.values(preview).some(Boolean) ? preview : undefined;
   } catch {
