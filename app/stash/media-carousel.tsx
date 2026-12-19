@@ -43,6 +43,8 @@ export function MediaCarousel({
 }) {
   const track = useRef<HTMLDivElement>(null);
   const dots = useRef<(HTMLButtonElement | null)[]>([]);
+  /* Drops the wait for a glide to land before snapping is back on */
+  const cancelSnap = useRef<(() => void) | null>(null);
   const [index, setIndex] = useState(0);
   const drag = useRef<{
     id: number;
@@ -76,18 +78,31 @@ export function MediaCarousel({
       (dots.current.includes(focused) || target === 0 || target === last)
     )
       dots.current[target]?.focus({ preventScroll: true });
+    const left = target * el.clientWidth;
+    cancelSnap.current?.();
+    // Already there (a drag that ended on its photo): no glide, no scrollend
+    // to wait for. Waiting anyway left the wait pending, and it fired in the
+    // middle of the next drag, snapping it back
+    if (Math.abs(el.scrollLeft - left) < 1) {
+      el.style.scrollSnapType = '';
+      return;
+    }
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollTo({
-      left: target * el.clientWidth,
-      behavior: reduced ? 'instant' : 'smooth',
-    });
+    el.scrollTo({ left, behavior: reduced ? 'instant' : 'smooth' });
     // Snapping stays off until the glide lands, or it fights it in Safari
     const restore = () => {
+      cancelSnap.current?.();
       el.style.scrollSnapType = '';
     };
-    if ('onscrollend' in el)
-      el.addEventListener('scrollend', restore, { once: true });
-    else setTimeout(restore, 400);
+    const ends = 'onscrollend' in el;
+    // No scrollend (older Safari): a guess at the glide's length instead
+    const timer = ends ? undefined : setTimeout(restore, 600);
+    if (ends) el.addEventListener('scrollend', restore);
+    cancelSnap.current = () => {
+      clearTimeout(timer);
+      el.removeEventListener('scrollend', restore);
+      cancelSnap.current = null;
+    };
   };
 
   /* A drag cut short: settle on the nearest photo */
@@ -150,8 +165,8 @@ export function MediaCarousel({
             endDrag(e.currentTarget);
             return;
           }
-          const dx = e.clientX - d.x;
           if (!d.active) {
+            const dx = e.clientX - d.x;
             const dy = e.clientY - d.y;
             if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
             // Up or down: the canvas pans, this lets go
@@ -160,15 +175,29 @@ export function MediaCarousel({
               return;
             }
             d.active = true;
+            // Follow from here: catching up the threshold's distance at once is a visible hop
+            d.x = e.clientX;
             e.currentTarget.dataset.swiping = '';
-            e.currentTarget.setPointerCapture(e.pointerId);
+            // A glide still landing must not turn snapping back on under the finger
+            cancelSnap.current?.();
             e.currentTarget.style.scrollSnapType = 'none';
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // The pointer's already gone: the drag still follows its moves
+            }
           }
           const dt = Math.max(e.timeStamp - d.lastT, 1);
           d.v = d.v * 0.6 + ((e.clientX - d.lastX) / dt) * 0.4;
           d.lastX = e.clientX;
           d.lastT = e.timeStamp;
-          e.currentTarget.scrollLeft = d.left - dx;
+          // One photo either way per drag, like the snap on release
+          const el = e.currentTarget;
+          const width = el.clientWidth;
+          el.scrollLeft = Math.max(
+            (d.from - 1) * width,
+            Math.min((d.from + 1) * width, d.left - (e.clientX - d.x)),
+          );
         }}
         onPointerUp={(e) => {
           const d = drag.current;
@@ -189,10 +218,16 @@ export function MediaCarousel({
         }}
         onPointerCancel={(e) => endDrag(e.currentTarget)}
         onLostPointerCapture={(e) => {
+          // Only the track's own capture. A touch starts captured to the photo
+          // it landed on, and that one is lost (and bubbles here) the moment
+          // the track takes over: ending the drag then snapped it back mid-swipe
+          if (e.target !== e.currentTarget) return;
           if (drag.current?.id === e.pointerId) endDrag(e.currentTarget);
         }}
         // grabbing while swiping: the stage only switches its own cursor for its own drags
-        className="flex size-full cursor-grab snap-x data-swiping:cursor-grabbing snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        // pan-y: sideways touches are this script's, never native scrolling,
+        // which would fling past several photos; up and down still scroll the page
+        className="flex size-full cursor-grab touch-pan-y snap-x data-swiping:cursor-grabbing snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {media.map((photo, i) => (
           <Slide
@@ -269,7 +304,8 @@ function Slide({ src, label }: { src: string; label: string }) {
       role="group"
       aria-roledescription="slide"
       aria-label={label}
-      className="size-full shrink-0 snap-center"
+      // snap-always: a trackpad fling stops at the next photo, never skips past it
+      className="size-full shrink-0 snap-center snap-always"
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- sized by cardImage */}
       <img
