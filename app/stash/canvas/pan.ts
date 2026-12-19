@@ -55,6 +55,14 @@ const HOME_SCREENS = 0.25;
 const AWAY_LAYERS = 1.5;
 /* Further than this, going home fades instead of drifting */
 const DRIFT_HOME_SCREENS = 3;
+/*
+ * Wheel events closer together than this are one gesture (a trackpad's
+ * momentum tail arrives every frame), and a gesture keeps the owner it
+ * started with. A carousel only gets one that starts on it while the
+ * canvas is about still: faster than this, it's a pan passing over
+ */
+const WHEEL_GESTURE_GAP_MS = 150;
+const SWIPE_MAX_PAN_SPEED = 0.25; // px/ms
 
 const KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, 1],
@@ -267,7 +275,8 @@ export function createPan(
   /*
    * Elements marked data-swipe-x (a card's photo carousel) take sideways
    * gestures for themselves: a drag that starts on one and leaves sideways,
-   * and a mostly-sideways wheel. Anything else still pans
+   * and a mostly-sideways wheel gesture that starts on one while the canvas
+   * is still. Anything else still pans
    */
   const swipeOwner = (target: EventTarget | null) =>
     !!(target as Element | null)?.closest?.('[data-swipe-x]');
@@ -361,11 +370,26 @@ export function createPan(
     e.stopPropagation();
   };
 
+  /* Who the current wheel gesture belongs to: see WHEEL_GESTURE_GAP_MS */
+  let wheelAt = -Infinity;
+  let wheelToSwipe = false;
+
   const onWheel = (e: WheelEvent) => {
     if (blocked(e.target)) return;
     if (e.ctrlKey && !fly) return; // leave browser zoom alone
-    // Sideways over a carousel: its own native scroll
-    if (swipeOwner(e.target) && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    if (e.timeStamp - wheelAt > WHEEL_GESTURE_GAP_MS)
+      wheelToSwipe =
+        swipeOwner(e.target) &&
+        Math.hypot(state.mx, state.my) < SWIPE_MAX_PAN_SPEED;
+    wheelAt = e.timeStamp;
+    // A gesture that started on a carousel, sideways: its own native scroll.
+    // A pan that slides one under the pointer keeps panning
+    if (
+      wheelToSwipe &&
+      swipeOwner(e.target) &&
+      Math.abs(e.deltaX) > Math.abs(e.deltaY)
+    )
+      return;
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : 1;
     let dx = e.deltaX * unit;
